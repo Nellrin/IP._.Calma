@@ -48,7 +48,7 @@ jobs:
           path: calma-windows-x64.exe
 
   macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel # Apple Silicon Macs are often unavailable; this label ends in 2027
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

@@ -46,6 +46,7 @@ install_calma() {
     download "$file"
     download SHA256SUMS
     expected=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")
+    # shellcheck disable=SC2015
     [ -n "$expected" ] && [ "$(checksum "$tmp/$file")" = "$expected" ] ||
         fail "the SHA-256 checksum of $file does not match; nothing was installed"
 

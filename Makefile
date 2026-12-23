@@ -81,11 +81,13 @@ BUNDLE = $(APPDIR)/Calma.app/Contents
 
 install: build bundle
 
+# calma.icns is made from assets/icon-macos.png and kept in the repository, because
+# "sips" could not write it on GitHub's Mac. Make it again if the picture changes.
 bundle:
 	mkdir -p "$(BUNDLE)/MacOS" "$(BUNDLE)/Resources"
 	cp "$(BIN)" "$(BUNDLE)/MacOS/calma"
 	sed 's/@VERSION@/$(VERSION)/' packaging/macos/Info.plist > "$(BUNDLE)/Info.plist"
-	sips -s format icns assets/icon-macos.png --out "$(BUNDLE)/Resources/calma.icns"
+	cp packaging/macos/calma.icns "$(BUNDLE)/Resources/calma.icns"
 
 uninstall:
 	rm -rf "$(APPDIR)/Calma.app"
