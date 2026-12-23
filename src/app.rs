@@ -355,6 +355,22 @@ fn replace(s: &mut State, new: Store) -> String {
     format!("Replaced: you now have {n} task(s).{kept}")
 }
 
+/// Back in front: a widget may have ticked a task, and the day may have changed.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn resume(ui: &MainWindow, s: &mut State) {
+    if let Some(store) = s.storage.reload() {
+        s.store = store;
+        // The task in the editor keeps its text, but not an outdated completion.
+        if let Some(d) = &mut s.draft
+            && let Some(t) = s.store.task(d.original.id)
+        {
+            d.original.done = t.done;
+            d.original.history.clone_from(&t.history);
+        }
+    }
+    refresh(ui, s);
+}
+
 fn save(ui: &MainWindow, s: &State) {
     if let Err(e) = s.storage.save(&s.store) {
         warn(ui, &format!("The tasks could not be saved:\n{e}"));
@@ -1471,7 +1487,7 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
 
 /// On losing focus the app returns memory (or quits, in zero mode). On regaining it
 /// redraws, because the day may have changed in the meantime.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn watch_focus(ui: &MainWindow, state: &Rc<RefCell<State>>) {
     use slint::winit_030::{
         EventResult, WinitWindowAccessor,
@@ -1516,10 +1532,24 @@ fn watch_focus(ui: &MainWindow, state: &Rc<RefCell<State>>) {
     });
 }
 
-/// `private` is the app's private folder on Android.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+thread_local! {
+    static RESUME: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// The phone has brought the app to the front.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn focused() {
+    let _ = slint::invoke_from_event_loop(|| {
+        RESUME.with_borrow(|resume| resume.iter().for_each(|f| f()));
+    });
+}
+
+/// `private` is the app's own folder, on phones.
 pub fn start(private: Option<PathBuf>) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
-    ui.global::<Data>().set_mobile(cfg!(target_os = "android"));
+    ui.global::<Data>()
+        .set_mobile(cfg!(any(target_os = "android", target_os = "ios")));
     // Links the window to calma.desktop (taskbar icon on Linux). Failure is harmless.
     let _ = slint::set_xdg_app_id("calma");
 
@@ -1566,8 +1596,17 @@ pub fn start(private: Option<PathBuf>) -> Result<(), slint::PlatformError> {
         month_pick: today.month0() as usize,
     }));
     wire(&ui, &state);
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     watch_focus(&ui, &state);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let (weak, state) = (ui.as_weak(), state.clone());
+        RESUME.set(Some(Box::new(move || {
+            if let Some(ui) = weak.upgrade() {
+                resume(&ui, &mut state.borrow_mut());
+            }
+        })));
+    }
     refresh(&ui, &state.borrow());
     if let Some(warning) = warning {
         warn(&ui, &warning);

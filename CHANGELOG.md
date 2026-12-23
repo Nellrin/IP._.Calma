@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.0
+
+- Six home screen widgets on Android, written in Kotlin: tasks by tag, a to-do list that can be ticked, the next 7 days, the month, the tasks left today, and a figure from Wrapped.
+- An experimental iPhone version, with the same widgets in Swift, built on request by GitHub.
+- On phones, the app takes in the changes made by the widgets, and the change of day, when it comes back to the front.
+- The C of the icon is centred.
+- The APK is now built with `cargo-apk2`, which needs the Kotlin compiler (included in the Docker image).
+
 ## 2.5.3
 
 - Fixed: the Android app closed as soon as it opened. The APK is now built with NDK r30, which the graphics library (Skia) needs, and a build with missing symbols fails instead of producing a broken APK.

@@ -7,6 +7,10 @@ pub fn downloads_dir() -> Option<PathBuf> {
     if cfg!(target_os = "android") {
         return Some("/storage/emulated/0/Download".into());
     }
+    if cfg!(target_os = "ios") {
+        // The folder that the Files app shows.
+        return Some(PathBuf::from(std::env::var_os("HOME")?).join("Documents"));
+    }
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let home = PathBuf::from(std::env::var_os(home)?);
     // On Linux the folder name depends on the language ("Transferências" in Portuguese).

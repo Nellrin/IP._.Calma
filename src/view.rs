@@ -65,7 +65,7 @@ fn is_open(t: &Task, path: &[usize], today: NaiveDate, linger: &Linger) -> bool 
     }
 }
 
-fn day_name(d: NaiveDate, today: NaiveDate) -> String {
+pub fn day_name(d: NaiveDate, today: NaiveDate) -> String {
     match (d - today).num_days() {
         -1 => "Yesterday".into(),
         0 => "Today".into(),
@@ -74,7 +74,7 @@ fn day_name(d: NaiveDate, today: NaiveDate) -> String {
     }
 }
 
-fn moment(d: NaiveDateTime, today: NaiveDate) -> String {
+pub fn moment(d: NaiveDateTime, today: NaiveDate) -> String {
     format!("{} {}", day_name(d.date(), today), fmt_time(d.time()))
 }
 

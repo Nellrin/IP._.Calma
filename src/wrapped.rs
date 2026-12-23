@@ -280,7 +280,7 @@ fn routines(y: &Year) -> (Vec<Fact>, Vec<Meter>) {
     (highlights, meters)
 }
 
-fn facts(y: &Year) -> Vec<Fact> {
+pub fn facts(y: &Year) -> Vec<Fact> {
     let mut out = Vec::new();
     if let Some((day, n)) = y.best_day
         && n > 1

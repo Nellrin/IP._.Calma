@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "make android" fills in the version from Cargo.toml. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="app.calma.todo"
+    android:versionCode="@CODE@"
+    android:versionName="@VERSION@">
+    <uses-sdk
+        android:minSdkVersion="26"
+        android:targetSdkVersion="35" />
+    <application
+        android:name=".Calma"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Calma">
+        <!-- With another name, the icon would vanish from the home screen on updating. -->
+        <activity
+            android:name="android.app.NativeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"
+            android:exported="true">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="calma" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".Ring"
+            android:exported="false"
+            android:label="@string/ring">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ring" />
+        </receiver>
+        <receiver
+            android:name=".Tasks"
+            android:exported="false"
+            android:label="@string/tasks">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tasks" />
+        </receiver>
+        <receiver
+            android:name=".Week"
+            android:exported="false"
+            android:label="@string/week">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/week" />
+        </receiver>
+        <receiver
+            android:name=".Month"
+            android:exported="false"
+            android:label="@string/month">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/month" />
+        </receiver>
+        <receiver
+            android:name=".Count"
+            android:exported="false"
+            android:label="@string/count">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/count" />
+        </receiver>
+        <receiver
+            android:name=".Fact"
+            android:exported="false"
+            android:label="@string/fact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/fact" />
+        </receiver>
+        <service
+            android:name=".Rows"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+    </application>
+</manifest>

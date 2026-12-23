@@ -17,6 +17,8 @@ If you keep sensitive data (for example, about health or about other people), tu
 
 ## Copies outside the file
 
+The widgets show tasks on the home screen of the phone, where anyone who sees the screen can read them. They exist only if you add them.
+
 Exports (`.ics` and `.json`) are written only when you ask for them, to the downloads folder (`Download` on Android). They are not encrypted.
 
 Before "Replace all", the app saves your previous data to `calma-before-<time>.json` in the import folder (the downloads folder on a computer, `Android/media/app.calma.todo` on Android). That copy is not encrypted and is not deleted automatically.

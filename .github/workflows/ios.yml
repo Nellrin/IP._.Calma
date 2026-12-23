@@ -1,0 +1,22 @@
+# Builds the iPhone app. Only by hand for now, so that it cannot hold up a release.
+# The .ipa is not signed: to install it, a tool such as AltStore signs it with your own
+# Apple account, under the terms of Apple.
+name: iPhone
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-15-intel # Apple Silicon Macs are often unavailable; this label ends in 2027
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: brew install xcodegen
+      - run: make ios
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: calma-ios
+          path: dist/calma-ios.ipa

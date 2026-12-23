@@ -20,11 +20,12 @@
   </defs>
   <rect x="40" y="40" width="944" height="944" rx="220" fill="url(#background)"/>
   <rect x="40" y="40" width="944" height="944" rx="220" fill="url(#glow)"/>
-  <g filter="url(#drop)"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#sage)" stroke-width="148" stroke-linecap="round" /></g>
-  <g mask="url(#ring)">
-    <rect width="1024" height="1024" fill="#42634b"/>
-    <path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#sage)" stroke-width="148" stroke-linecap="round" transform="translate(-13 -20)"/>
-    <path d="M 674.2 252.5 A 306 306 0 0 0 212.7 448.4" fill="none" stroke="#e3f0e3" stroke-opacity="0.5" stroke-width="20" stroke-linecap="round" filter="url(#soft)"/>
+  <g transform="translate(6.5 10)">
+    <g filter="url(#drop)"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#sage)" stroke-width="148" stroke-linecap="round" /></g>
+    <g mask="url(#ring)">
+      <rect width="1024" height="1024" fill="#42634b"/>
+      <path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#sage)" stroke-width="148" stroke-linecap="round" transform="translate(-13 -20)"/>
+      <path d="M 674.2 252.5 A 306 306 0 0 0 212.7 448.4" fill="none" stroke="#e3f0e3" stroke-opacity="0.5" stroke-width="20" stroke-linecap="round" filter="url(#soft)"/>
+    </g>
   </g>
-  
 </svg>

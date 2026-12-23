@@ -4,6 +4,8 @@ use crate::model::Store;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 pub struct Storage {
     path: PathBuf,
@@ -11,6 +13,12 @@ pub struct Storage {
     _lock: Option<File>,
     /// False if the file exists but could not be read: it is never overwritten.
     writable: bool,
+    /// Date of the file when it was last read or written here.
+    seen: Mutex<Option<SystemTime>>,
+}
+
+fn modified(path: &std::path::Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 /// Only the user can read what is kept here (on Unix; on Windows this is already
@@ -63,12 +71,33 @@ fn data_file(private: Option<PathBuf>) -> PathBuf {
         .join("tarefas.json")
 }
 
+/// The tasks of the app's own folder, for the widgets. It changes nothing on disk, so
+/// that a damaged file is still reported by the app.
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+pub fn peek(private: PathBuf) -> Option<(Storage, Store)> {
+    let path = data_file(Some(private));
+    let seen = Mutex::new(modified(&path));
+    let store = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
+    let storage = Storage {
+        path,
+        _lock: None,
+        writable: true,
+        seen,
+    };
+    Some((storage, store))
+}
+
 pub fn open(private: Option<PathBuf>) -> Open {
-    let path = data_file(private);
+    let (path, private) = (data_file(private.clone()), private.is_some());
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         let _ = fs::create_dir_all(dir);
     }
-    let lock = File::create(path.with_extension("lock")).ok();
+    // Phones run a single copy, and iOS closes an app that is suspended with a lock.
+    let lock = if private {
+        None
+    } else {
+        File::create(path.with_extension("lock")).ok()
+    };
     if let Some(f) = &lock
         && matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock))
     {
@@ -77,6 +106,7 @@ pub fn open(private: Option<PathBuf>) -> Open {
 
     let mut writable = true;
     let mut warning = None;
+    let seen = Mutex::new(modified(&path));
     let store = match fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
             let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
@@ -101,6 +131,7 @@ pub fn open(private: Option<PathBuf>) -> Open {
         path,
         _lock: lock,
         writable,
+        seen,
     };
     Open::Ready(storage, store, warning)
 }
@@ -110,18 +141,36 @@ impl Storage {
         &self.path
     }
 
+    /// The tasks, if something else (a widget) has written the file since it was last seen.
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    pub fn reload(&self) -> Option<Store> {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let date = modified(&self.path);
+        if !self.writable || date.is_none() || date == *seen {
+            return None;
+        }
+        let store = serde_json::from_slice(&fs::read(&self.path).ok()?).ok()?;
+        *seen = date;
+        Some(store)
+    }
+
     pub fn save(&self, store: &Store) -> io::Result<()> {
         if !self.writable {
             return Err(io::Error::other(
                 "the file is protected during this session",
             ));
         }
+        // On Android the widgets run in the same process and use the same temporary file.
+        static SAVING: Mutex<()> = Mutex::new(());
+        let _saving = SAVING.lock().unwrap_or_else(PoisonError::into_inner);
         let tmp = self.path.with_extension("tmp");
         let mut f = create_private(&tmp)?;
         f.write_all(&serde_json::to_vec(store)?)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, &self.path)
+        fs::rename(&tmp, &self.path)?;
+        *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = modified(&self.path);
+        Ok(())
     }
 }
 
@@ -140,6 +189,7 @@ mod tests {
             path: path.clone(),
             _lock: None,
             writable: true,
+            seen: Mutex::default(),
         };
         storage.save(&Store::default()).unwrap();
         assert_eq!(

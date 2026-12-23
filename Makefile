@@ -17,9 +17,11 @@ export KEYSTORE_PASS
 APK           := $(TARGET)/release/apk/calma.apk
 # The version is written only in Cargo.toml.
 VERSION       := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+# 2.6.0 -> 1<<24 | 2<<16 | 6<<8 | 0, as in every earlier release: Android refuses to go back.
+VERSION_CODE   = $(shell echo $(VERSION) | awk -F. '{ print 16777216 + $$1 * 65536 + $$2 * 256 + $$3 }')
 
 .PHONY: help deps build run test check licenses install bundle uninstall windows android \
-        android-install docker-linux docker-windows docker-android clean
+        android-install ios docker-linux docker-windows docker-android clean
 
 help:
 	@echo make deps             - installs the system libraries, on Linux
@@ -33,6 +35,7 @@ help:
 	@echo make windows          - builds the .exe from Linux or macOS with MinGW
 	@echo make android          - creates the APK, which needs the SDK and the NDK
 	@echo make android-install  - sends the APK to the phone with adb
+	@echo make ios              - creates the iPhone app, on a Mac with Xcode and XcodeGen
 	@echo make docker-linux     - builds for Linux inside Docker, output in dist
 	@echo make docker-windows   - builds for Windows inside Docker, output in dist
 	@echo make docker-android   - creates the APK inside Docker, with your SDK and NDK
@@ -112,17 +115,39 @@ windows:
 android:
 	@test -n "$$ANDROID_HOME" || { echo "ANDROID_HOME is not set (the SDK folder)."; exit 1; }
 	@test -n "$$ANDROID_NDK_ROOT" || { echo "ANDROID_NDK_ROOT is not set (the NDK folder)."; exit 1; }
+	@test -n "$$KOTLIN_HOME" || { echo "KOTLIN_HOME is not set (the folder of the Kotlin compiler)."; exit 1; }
 	rustup target add aarch64-linux-android
-	command -v cargo-apk >/dev/null || $(CARGO) install cargo-apk --locked
-	@mkdir -p "$(dir $(KEYSTORE))"
+	command -v cargo-apk2 >/dev/null || $(CARGO) install cargo-apk2 --version 1.7.0 --locked
+	@mkdir -p "$(dir $(KEYSTORE))" dist
+	sed 's/@VERSION@/$(VERSION)/; s/@CODE@/$(VERSION_CODE)/' packaging/android/AndroidManifest.xml > dist/AndroidManifest.xml
 	test -f "$(KEYSTORE)" || keytool -genkeypair -keystore "$(KEYSTORE)" -storepass:env KEYSTORE_PASS \
 		-keypass:env KEYSTORE_PASS -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" \
 		-keyalg RSA -keysize 2048 -validity 10000
 	CARGO_APK_RELEASE_KEYSTORE="$(KEYSTORE)" CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$$KEYSTORE_PASS" \
-		RUSTFLAGS="-Clink-arg=-Wl,-z,defs" $(CARGO) apk build --release --lib --target aarch64-linux-android
+		RUSTFLAGS="-Clink-arg=-Wl,-z,defs" $(CARGO) apk2 build --release --lib --target aarch64-linux-android
 
 android-install: android
 	"$$ANDROID_HOME/platform-tools/adb" install -r $(APK)
+
+# The .ipa has only a local signature: a tool such as AltStore signs it with your Apple
+# account when installing. The entitlements let the app and its widgets share the tasks.
+IOS := packaging/ios
+ios: export IPHONEOS_DEPLOYMENT_TARGET = 17.0
+ios: export CALMA_VERSION = $(VERSION)
+ios: export CALMA_LIB = $(abspath $(TARGET))/aarch64-apple-ios/release
+ios:
+	rustup target add aarch64-apple-ios
+	$(CARGO) rustc --release --locked --lib --crate-type staticlib --target aarch64-apple-ios
+	cd $(IOS) && xcodegen generate
+	xcodebuild build -project $(IOS)/Calma.xcodeproj -scheme Calma -configuration Release \
+		-sdk iphoneos -derivedDataPath $(TARGET)/ios CODE_SIGNING_ALLOWED=NO
+	rm -rf dist/Payload dist/calma-ios.ipa
+	mkdir -p dist/Payload
+	cp -R $(TARGET)/ios/Build/Products/Release-iphoneos/Calma.app dist/Payload/
+	codesign --force --sign - --entitlements $(IOS)/Widgets/Widgets.entitlements \
+		dist/Payload/Calma.app/PlugIns/CalmaWidgets.appex
+	codesign --force --sign - --entitlements $(IOS)/App/Calma.entitlements dist/Payload/Calma.app
+	cd dist && zip -qry calma-ios.ipa Payload && rm -rf Payload
 
 docker-linux:
 	docker build --target linux --output dist .

@@ -19,6 +19,7 @@ The code is licensed under [Apache-2.0](LICENSE). To continue the work, start wi
 - [Using the app](#using-the-app)
 - [Data, backups and several devices](#data-backups-and-several-devices)
 - [Android](#android)
+- [iPhone](#iphone)
 - [Development](#development)
 - [Architecture](#architecture)
 - [Contributing](#contributing)
@@ -34,6 +35,7 @@ The code is licensed under [Apache-2.0](LICENSE). To continue the work, start wi
 - Daily, weekly, monthly or yearly repetition, with or without a set time.
 - A timeline list ordered by deadline or by tag, and month and week calendars.
 - A tag filter, light and dark themes, and layouts for computers and phones.
+- Six [home screen widgets](#widgets) on Android, one of which ticks tasks.
 - A Wrapped tab with the statistics of the year.
 - Import of `.ics` files (Google, Proton, Apple, Outlook) and export to `.ics` and `.json`.
 - No accounts, network access or telemetry. Tasks stay in a file on your device.
@@ -102,6 +104,23 @@ The funnel button chooses which tags appear in the lists and the calendar, four 
 
 The Wrapped tab shows the year in figures, with arrows to move to other years. It has a ring by state (repeating tasks count as "Routines"), tags and hours, days of the week, a month-by-month chart (created, done, overdue and hours), routines and fun facts. It follows the tag filter. A deleted task is still counted in the ring and under "Deleted", only as a number; it is left out while the filter is on. Hours come from "Time required" or, without it, from the interval within the same day.
 
+### Widgets
+
+![The widgets, in the dark and light themes](docs/widgets.png)
+
+On Android, hold a finger on an empty part of the home screen, choose Widgets and look for Calma. They follow the theme of the app.
+
+| Widget | Size | What it shows |
+|---|---|---|
+| Tasks by tag | 2×2 | a wheel of what is left to do, with one green slice per tag |
+| To-do list | 2×3, any height | the tasks by deadline; the circle ticks one, and touching it again undoes it |
+| Next 7 days | 4×1 | a dot for each task, starting with today |
+| This month | 4×2 | the same from the 1st of the month, with seven days to a line |
+| Tasks today | 1×1 | how many are left today |
+| From Wrapped | 2×2 | one of the good figures of the year, which changes through the day |
+
+A "+" means that more tasks exist than dots fit. In the smallest sizes, the days show only their dots. The widgets are redrawn when you leave the app, after a tick, and once an hour.
+
 ### Theme and zero mode
 
 The sun or moon button changes the theme. Zero mode, on computers, is turned on in "Settings and about": the app then quits when it loses focus.
@@ -156,7 +175,7 @@ Between two computers, you can also keep `tarefas.json` in a synchronised folder
 ### On a computer, with Android Studio
 
 1. In the SDK Manager, install the Android 15 platform (API 35), Build-Tools, NDK (Side by side) r30 or newer and Platform-Tools. This is where you accept the licences.
-2. Define `ANDROID_HOME` and `ANDROID_NDK_ROOT`, and have a JDK 17 (`javac` and `keytool`).
+2. Define `ANDROID_HOME`, `ANDROID_NDK_ROOT` and `KOTLIN_HOME` (the unpacked [Kotlin compiler](https://github.com/JetBrains/kotlin/releases)), and have a JDK 17 (`javac` and `keytool`).
 3. Run `make android` to create `target/release/apk/calma.apk`. `make android-install` sends it to a phone connected by USB.
 
 This APK is signed with the debug key of your computer. It can be installed, but it cannot be published on the Play Store.
@@ -192,6 +211,17 @@ A windowed app does not run inside Docker. Docker only builds it, and the result
 - `make docker-linux` builds the Linux binary (glibc 2.36 or newer).
 - `make docker-windows` builds `calma.exe`.
 - `make docker-android` builds the APK, on Linux only, using your SDK and NDK.
+
+## iPhone
+
+This version is experimental: it is built by GitHub, on request, and has never run on a device. It needs iOS 17 or newer.
+
+1. On the Actions tab, open "iPhone", choose "Run workflow" and download `calma-ios` when it finishes. On a Mac with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen), `make ios` creates the same `dist/calma-ios.ipa`.
+2. Install it with a tool that signs it with your own Apple account, such as [AltStore](https://altstore.io). With a free account, Apple makes it expire after 7 days and the tool renews it.
+
+Exports and files to import go in the Calma folder of the Files app.
+
+iOS has no 1×1 or 4×1 widgets, and its widgets do not scroll. "Tasks today" is therefore a circle for the Lock Screen (or a small square), "Next 7 days" has the medium size, and the list shows only the tasks that fit.
 
 ## Development
 
@@ -261,7 +291,21 @@ The `Store` is the single source of truth. The screen is rebuilt from it, and on
 | `src/storage.rs` | The data file: atomic writes, owner-only access, a single instance |
 | `src/import.rs`, `src/ics.rs` | Import (with limits) and `.ics` export |
 | `src/system.rs` | System folders and returning memory |
+| `src/widget.rs` | What the phone widgets show, drawings included (`CALMA_SHOTS=<folder> cargo test widget` saves them as pictures) |
 | `src/contrast.rs` | A test that reads the colours in `ui/theme.slint` |
+
+### Phones
+
+The screens are the same Slint interface everywhere. What only the phone can do is written in its own language, and asks `src/widget.rs` for everything through a single function, with JSON in and JSON or a PNG out.
+
+| Folder | Contents |
+|---|---|
+| `packaging/android/kotlin` | The Android widgets, in Kotlin, and the refresh when the app is left |
+| `packaging/android/res`, `AndroidManifest.xml` | Their layouts, sizes and names |
+| `packaging/ios/App`, `Widgets`, `Shared` | The iPhone start-up and widgets, in Swift (Apple accepts no other language for widgets) |
+| `packaging/ios/project.yml` | The Xcode project, generated by XcodeGen |
+
+A widget writes the same file as the app. The app reads it again when it comes back to the front, if its date has changed.
 
 ### Interface
 
@@ -416,13 +460,14 @@ A tag that does not match `Cargo.toml` publishes nothing. Do not reuse a number:
 | `ci.yml` (Tests) | pushes to `main`, pull requests, every Monday | formatting, clippy, tests, shellcheck, `cargo audit` |
 | `release.yml` (Release) | a `v*` tag, or by hand without publishing | builds for Linux, Windows, macOS and Android; SHA-256 checksums; proof of origin; publishes |
 | `android.yml` (APK) | by hand, or from Release | the APK, signed with your key |
+| `ios.yml` (iPhone) | by hand | an unsigned `.ipa`, not part of the release |
 
 Dependabot proposes updates to the libraries and actions (weekly) and to the Docker image (monthly). On one of its pull requests, check that the tests pass and run `make licenses`. For a new version of Slint, also look at the interface at the three sizes.
 
 ## Known limitations
 
-- The app has only been tested on Linux, on a virtual screen. Windows, macOS and Android have never been tested on real devices.
-- The `Dockerfile` has never been built, and both the Linux build and the APK build on GitHub depend on it. The GitHub workflows have never run either; they have only been checked with `actionlint`. Expect to have to adjust them on the first publication.
+- The app has only been tested on Linux. The widgets and the iPhone version have been checked piece by piece on a computer, never on a phone.
+- The list widget opens the app only when touched outside the tasks, and shows no steps.
 - The task file is not encrypted and there is no synchronisation.
 - The binaries carry no publisher signature.
 - "Add only" recognises the same task by its calendar identifier or, without one, by its name, dates and repetition, so a task renamed on one side is added again.
@@ -483,7 +528,7 @@ The model lacks the following:
 Points of care:
 
 - The app stays dormant, with no services or file watchers. It reads only on opening and on coming back to the front.
-- On Android, access to the shared folder (the Storage Access Framework or the file permission) and reloading on return remain to be confirmed (Slint has `android::init_with_event_listener`, which has not been tried).
+- On Android, access to the shared folder (the Storage Access Framework or the file permission) remains to be confirmed. The app already reloads the file on return, for the widgets.
 - If this is combined with encryption, the devices need the same key or password.
 
 The work is complete when there are tests with conflicts (edits on both sides, deletion against editing, steps), and when merging A with B gives the same result as merging B with A, with no change the second time.

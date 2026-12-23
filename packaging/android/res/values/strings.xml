@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="empty">Nothing to do</string>
+    <string name="done">Completed: %s</string>
+    <string name="to_do">Still to do: %s</string>
+    <string name="ring">Tasks by tag</string>
+    <string name="ring_about">A wheel of what is left to do, with one slice per tag</string>
+    <string name="tasks">To-do list</string>
+    <string name="tasks_about">Tasks in order of deadline, which you can tick</string>
+    <string name="week">Next 7 days</string>
+    <string name="week_about">How many tasks each of the next days has</string>
+    <string name="month">This month</string>
+    <string name="month_about">How many tasks each day of the month has</string>
+    <string name="count">Tasks today</string>
+    <string name="count_about">The number of tasks left today</string>
+    <string name="fact">From Wrapped</string>
+    <string name="fact_about">One of the good figures of your year</string>
+</resources>

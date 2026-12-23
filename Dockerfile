@@ -34,7 +34,11 @@ COPY --from=windows-build /src/target/x86_64-pc-windows-gnu/release/calma.exe /
 # outside the image, because their licences are accepted by whoever installs them.
 FROM rust:1.100-bookworm AS android-tools
 RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless make clang
-RUN rustup target add aarch64-linux-android && cargo install cargo-apk --locked
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 KOTLIN_HOME=/opt/kotlinc
+RUN curl -fsSLo /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip && \
+    echo "eed3e0c994d7588d27f74e80c5623a97118006d78ed2c5bb756af97903815a27  /tmp/kotlin.zip" | sha256sum -c && \
+    cd /opt && jar xf /tmp/kotlin.zip && chmod +x kotlinc/bin/* && rm /tmp/kotlin.zip
+RUN rustup target add aarch64-linux-android && cargo install cargo-apk2 --version 1.7.0 --locked
 # The platform that Cargo.toml asks for, whether or not the SDK has newer ones.
 ENV ANDROID_PLATFORM=android-35
 WORKDIR /src
