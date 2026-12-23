@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.3
+
+- Fixed: the Android app closed as soon as it opened. The APK is now built with NDK r30, which the graphics library (Skia) needs, and a build with missing symbols fails instead of producing a broken APK.
+- Fixed: on Linux the icon could be missing from the applications menu. The menu entry now gives the full path of the icon.
+
 ## 2.5.2
 
 - The publishing and Termux scripts use the ID-based noreply address of GitHub when Git has no email set, so that commits are linked to accounts created after July 2017.

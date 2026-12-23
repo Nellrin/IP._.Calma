@@ -155,7 +155,7 @@ Between two computers, you can also keep `tarefas.json` in a synchronised folder
 
 ### On a computer, with Android Studio
 
-1. In the SDK Manager, install the Android 15 platform (API 35), Build-Tools, NDK (Side by side) and Platform-Tools. This is where you accept the licences.
+1. In the SDK Manager, install the Android 15 platform (API 35), Build-Tools, NDK (Side by side) r30 or newer and Platform-Tools. This is where you accept the licences.
 2. Define `ANDROID_HOME` and `ANDROID_NDK_ROOT`, and have a JDK 17 (`javac` and `keytool`).
 3. Run `make android` to create `target/release/apk/calma.apk`. `make android-install` sends it to a phone connected by USB.
 

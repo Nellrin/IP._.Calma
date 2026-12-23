@@ -665,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "calma"
-version = "2.5.2"
+version = "2.5.3"
 dependencies = [
  "chrono",
  "chrono-tz",

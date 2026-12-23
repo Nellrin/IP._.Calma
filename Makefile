@@ -70,7 +70,7 @@ install: build
 	install -Dm755 $(TARGET)/release/calma "$(DESTDIR)$(PREFIX)/bin/calma"
 	install -Dm644 assets/icon.png "$(DESTDIR)$(PREFIX)/share/icons/hicolor/512x512/apps/calma.png"
 	install -d "$(DESTDIR)$(PREFIX)/share/applications"
-	sed 's|@BIN@|$(PREFIX)/bin/calma|' packaging/calma.desktop > "$(DESTDIR)$(PREFIX)/share/applications/calma.desktop"
+	sed 's|@BIN@|$(PREFIX)/bin/calma|; s|@ICON@|$(PREFIX)/share/icons/hicolor/512x512/apps/calma.png|' packaging/calma.desktop > "$(DESTDIR)$(PREFIX)/share/applications/calma.desktop"
 
 uninstall:
 	rm -f "$(DESTDIR)$(PREFIX)/bin/calma" "$(DESTDIR)$(PREFIX)/share/applications/calma.desktop" "$(DESTDIR)$(PREFIX)/share/icons/hicolor/512x512/apps/calma.png"
@@ -107,6 +107,8 @@ windows:
 	cp $(TARGET)/x86_64-pc-windows-gnu/release/calma.exe dist/
 
 # The SDK and NDK are installed through Android Studio, where you accept the licences yourself.
+# The prebuilt Skia needs NDK r30 or newer. "-z defs" makes an older one fail here, at the
+# build, instead of closing the app when it opens.
 android:
 	@test -n "$$ANDROID_HOME" || { echo "ANDROID_HOME is not set (the SDK folder)."; exit 1; }
 	@test -n "$$ANDROID_NDK_ROOT" || { echo "ANDROID_NDK_ROOT is not set (the NDK folder)."; exit 1; }
@@ -117,7 +119,7 @@ android:
 		-keypass:env KEYSTORE_PASS -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" \
 		-keyalg RSA -keysize 2048 -validity 10000
 	CARGO_APK_RELEASE_KEYSTORE="$(KEYSTORE)" CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$$KEYSTORE_PASS" \
-		$(CARGO) apk build --release --lib --target aarch64-linux-android
+		RUSTFLAGS="-Clink-arg=-Wl,-z,defs" $(CARGO) apk build --release --lib --target aarch64-linux-android
 
 android-install: android
 	"$$ANDROID_HOME/platform-tools/adb" install -r $(APK)

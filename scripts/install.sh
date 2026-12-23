@@ -61,7 +61,8 @@ install_calma() {
         # Replacing it with "mv" does not damage a copy of Calma that is open.
         cp "$tmp/calma" "$bin.new" && chmod 755 "$bin.new" && mv "$bin.new" "$bin"
         cp "$tmp/calma.png" "$icon"
-        sed "s|@BIN@|$bin|" "$tmp/calma.desktop" >"$entry"
+        # The full path: an icon cache left by another program would hide a new icon.
+        sed "s|@BIN@|$bin|; s|@ICON@|$icon|" "$tmp/calma.desktop" >"$entry"
         echo "Installed. Search for \"Calma\" in the applications menu."
         "$bin" --version >/dev/null 2>&1 ||
             echo "Warning: it does not start on this system (it needs glibc 2.36 or newer and fontconfig)."

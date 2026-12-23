@@ -1,6 +1,6 @@
 [package]
 name = "calma"
-version = "2.5.2"
+version = "2.5.3"
 edition = "2024"
 rust-version = "1.95"
 description = "A light, unhurried task list written in Rust"
