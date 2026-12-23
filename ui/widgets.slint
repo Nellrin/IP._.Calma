@@ -1,0 +1,193 @@
+import { Theme, Title, Label, Icon } from "theme.slint";
+
+// Text button. Works with mouse, touch, Tab + Enter/Space and screen readers.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> selected;
+    in property <string> label: text;
+    in property <length> pad: 16px;        // space on each side of the text
+    callback clicked();
+
+    public function take-focus() {
+        keys.focus();
+    }
+
+    min-height: 40px;
+    min-width: max(40px, row.preferred-width);
+    // Stretches only when the caller asks for it.
+    horizontal-stretch: 0;
+    border-radius: 10px;
+    background: primary || selected ? Theme.accent : touch.has-hover ? Theme.surface2 : Theme.surface;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: primary || selected ? Theme.on-accent : Theme.text;
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => {
+        clicked();
+    }
+
+    row := HorizontalLayout {
+        padding-left: root.text == "" ? 11px : root.pad;
+        padding-right: self.padding-left;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: root.icon;
+                tint: root.primary || root.selected ? Theme.on-accent : root.danger ? Theme.warn : Theme.text;
+            }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.primary || root.selected ? Theme.on-accent : root.danger ? Theme.warn : touch.has-hover ? Theme.text : Theme.muted;
+            font-size: 14px;
+            font-weight: root.primary || root.selected ? 700 : 400;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    callback chosen(int);
+
+    // With little room per option, the text sits closer to the edges.
+    property <bool> squeezed: self.width / max(1, options.length) < 90px;
+    min-height: 44px;
+    border-radius: 12px;
+    background: Theme.surface;
+
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for option[i] in root.options: Button {
+            text: option;
+            selected: i == root.selected;
+            horizontal-stretch: 1;
+            pad: root.squeezed ? 4px : 16px;
+            clicked => {
+                root.chosen(i);
+            }
+        }
+    }
+}
+
+// Text box with its name above.
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> multiline;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+    callback accepted();
+
+    public function take-focus() {
+        input.focus();
+    }
+
+    spacing: 4px;
+    if root.label != "": Label {
+        text: root.label;
+    }
+    Rectangle {
+        height: root.multiline ? 76px : 42px;
+        background: Theme.surface;
+        border-radius: 10px;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.border;
+        clip: true;
+
+        if input.text == "": Text {
+            x: 12px;
+            y: root.multiline ? 10px : (parent.height - self.height) / 2;
+            width: parent.width - 24px;
+            text: root.hint;
+            color: Theme.muted;
+            opacity: 0.7;
+            overflow: elide;
+        }
+
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => {
+                input.focus();
+            }
+        }
+
+        input := TextInput {
+            x: 12px;
+            y: root.multiline ? 10px : 0px;
+            width: parent.width - 24px;
+            height: root.multiline ? parent.height - 20px : parent.height;
+            color: Theme.text;
+            font-size: 15px;
+            vertical-alignment: root.multiline ? top : center;
+            single-line: !root.multiline;
+            wrap: root.multiline ? word-wrap : no-wrap;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            accessible-label: root.label != "" ? root.label : root.hint;
+            edited => {
+                root.edited(self.text);
+            }
+            accepted => {
+                root.accepted();
+            }
+        }
+    }
+}
+
+// Dimmed background with a centred card. Tapping outside does not close it, to avoid losing data.
+export component Modal inherits Rectangle {
+    in property <length> card-width: 340px;
+    background: Theme.scrim;
+
+    TouchArea {
+        scroll-event(event) => {
+            accept
+        }
+    }
+
+    card := Rectangle {
+        width: min(root.card-width, root.width - 24px);
+        height: min(body.preferred-height, root.height - 24px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.bg;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        TouchArea { }
+
+        body := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            @children
+        }
+    }
+}

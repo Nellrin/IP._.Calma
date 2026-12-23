@@ -1,0 +1,285 @@
+// Mini calendar and two-ring clock.
+import { Theme, Title, Label, Icons } from "theme.slint";
+import { Button, Modal } from "widgets.slint";
+import { Picker } from "data.slint";
+import { Days, DayButton } from "calendar.slint";
+
+export component DatePicker inherits Modal {
+    card-width: 340px;
+
+    HorizontalLayout {
+        spacing: 6px;
+        Button {
+            icon: Icons.left;
+            label: "Previous month";
+            clicked => {
+                Picker.shift-month(-1);
+            }
+        }
+
+        Title {
+            text: Picker.month-title;
+            font-size: 17px;
+            horizontal-stretch: 1;
+            horizontal-alignment: center;
+        }
+
+        Button {
+            icon: Icons.right;
+            label: "Next month";
+            clicked => {
+                Picker.shift-month(1);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        for name in Days.short: Label {
+            text: name;
+            horizontal-alignment: center;
+            horizontal-stretch: 1;
+            min-width: 30px;
+        }
+    }
+
+    grid := Rectangle {
+        height: 6 * 40px;
+        for cell[i] in Picker.cells: DayButton {
+            x: mod(i, 7) * grid.width / 7 + 1px;
+            y: floor(i / 7) * 40px + 1px;
+            width: grid.width / 7 - 2px;
+            height: 38px;
+            cell: cell;
+            clicked => {
+                Picker.choose(cell.date);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: "No date";
+            clicked => {
+                Picker.choose("");
+            }
+        }
+
+        Rectangle { }
+
+        Button {
+            text: "Close";
+            clicked => {
+                Picker.mode = 0;
+            }
+        }
+    }
+}
+
+component Handle inherits Rectangle {
+    in property <bool> active;
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    border-width: active ? 3px : 2px;
+    border-color: Theme.text;
+    background: Theme.text.with-alpha(0.12);
+}
+
+component Dial inherits Rectangle {
+    in property <length> size;
+    width: size;
+    height: size;
+
+    changed size => {
+        Picker.dial-size(self.size);
+    }
+    init => {
+        Picker.dial-size(self.size);
+    }
+
+    // Outer ring: afternoon and evening.
+    Rectangle {
+        border-radius: root.size / 2;
+        background: Theme.surface;
+    }
+
+    Path {
+        commands: Picker.pm-arc;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        fill: Theme.accent.with-alpha(0.25);
+    }
+
+    // Inner ring: morning, drawn in front and smaller.
+    Rectangle {
+        width: root.size * 0.66;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.surface2;
+        border-width: 2px;
+        border-color: Theme.bg;
+    }
+
+    Path {
+        commands: Picker.am-arc;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        fill: Theme.accent.with-alpha(0.45);
+    }
+
+    Rectangle {
+        width: root.size * 0.4;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.bg;
+    }
+
+    for i in 12: Text {
+        x: root.size / 2 + root.size * 0.42 * sin(i * 30deg) - self.width / 2;
+        y: root.size / 2 - root.size * 0.42 * cos(i * 30deg) - self.height / 2;
+        text: i + 12;
+        color: Theme.text;
+        font-size: 13px;
+    }
+
+    for i in 12: Text {
+        x: root.size / 2 + root.size * 0.2625 * sin(i * 30deg) - self.width / 2;
+        y: root.size / 2 - root.size * 0.2625 * cos(i * 30deg) - self.height / 2;
+        text: i < 10 ? "0" + i : i;
+        color: Theme.text;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        Title {
+            text: Picker.start-text;
+            font-size: root.size < 280px ? 14px : 17px;
+            horizontal-alignment: center;
+        }
+
+        Title {
+            text: Picker.end-text;
+            font-size: root.size < 280px ? 14px : 17px;
+            horizontal-alignment: center;
+        }
+
+        Label {
+            text: Picker.span;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+
+    if Picker.start >= 0: Handle {
+        x: Picker.start-x - self.width / 2;
+        y: Picker.start-y - self.height / 2;
+        active: Picker.active == 0;
+    }
+
+    if Picker.end >= 0: Handle {
+        x: Picker.end-x - self.width / 2;
+        y: Picker.end-y - self.height / 2;
+        active: Picker.active == 1;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                Picker.press(self.mouse-x, self.mouse-y);
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                Picker.release();
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                Picker.drag(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+}
+
+export component ClockPicker inherits Modal {
+    card-width: 380px;
+    property <length> dial: max(220px, min(min(self.width - 56px, 340px), self.height - 250px));
+
+    HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: "Start " + Picker.start-text;
+            selected: Picker.active == 0;
+            horizontal-stretch: 1;
+            clicked => {
+                Picker.select(0);
+            }
+        }
+
+        Button {
+            text: "End " + Picker.end-text;
+            selected: Picker.active == 1;
+            horizontal-stretch: 1;
+            clicked => {
+                Picker.select(1);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Dial {
+            size: root.dial;
+        }
+    }
+
+    Label {
+        text: "Inner: AM · Outer: PM · arrow keys: ±5 min";
+        font-size: 12px;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: "No time";
+            clicked => {
+                Picker.clear();
+            }
+        }
+
+        Rectangle { }
+
+        Button {
+            text: "Cancel";
+            clicked => {
+                Picker.mode = 0;
+            }
+        }
+
+        ok := Button {
+            text: "OK";
+            primary: true;
+            clicked => {
+                Picker.confirm();
+            }
+            init => {
+                self.take-focus();
+            }
+        }
+    }
+
+    public function key(text: string) -> bool {
+        if (text == Key.LeftArrow || text == Key.DownArrow) {
+            Picker.nudge(-5);
+            return true;
+        }
+        if (text == Key.RightArrow || text == Key.UpArrow) {
+            Picker.nudge(5);
+            return true;
+        }
+        false
+    }
+}

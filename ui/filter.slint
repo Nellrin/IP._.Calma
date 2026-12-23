@@ -1,0 +1,171 @@
+// Which tags appear in the calendar and the lists.
+import { Theme, Title, Label, Icons, Icon } from "theme.slint";
+import { Button, Field, Modal } from "widgets.slint";
+import { Data, Act, FilterTag } from "data.slint";
+
+// One tag: ticked box = shown.
+component TagRow inherits Rectangle {
+    in property <FilterTag> tag;
+
+    height: 44px;
+    border-radius: 10px;
+    background: touch.has-hover ? Theme.surface2 : Theme.surface;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: Theme.text;
+
+    accessible-role: checkbox;
+    accessible-label: tag.name;
+    accessible-checkable: true;
+    accessible-checked: tag.shown;
+    accessible-action-default => {
+        Act.toggle-tag(self.tag.name);
+    }
+
+    Rectangle {
+        x: 12px;
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: Theme.accent;
+        background: root.tag.shown ? Theme.accent : transparent;
+        if root.tag.shown: Icon {
+            commands: Icons.check;
+            tint: Theme.on-accent;
+            width: 14px;
+            height: 14px;
+        }
+    }
+
+    Rectangle {
+        x: 44px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: root.tag.color.alpha == 0 ? Theme.border : Theme.tag(root.tag.color);
+    }
+
+    Text {
+        x: 62px;
+        width: parent.width - self.x - 12px;
+        height: parent.height;
+        text: root.tag.name;
+        color: root.tag.shown ? Theme.text : Theme.muted;
+        font-size: 15px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Act.toggle-tag(root.tag.name);
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                Act.toggle-tag(root.tag.name);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+export component FilterDialog inherits Modal {
+    callback closed();
+
+    Title {
+        text: "Show tags";
+        font-size: 18px;
+    }
+
+    Label {
+        text: Data.filter-total == 0 ? "There are no tagged tasks yet." : "Select a tag to show or hide it.";
+        wrap: word-wrap;
+    }
+
+    if Data.filter-total > 4: Field {
+        hint: "Search tags";
+        edited(text) => {
+            Act.search-tags(text);
+        }
+    }
+
+    // Fixed height, so that the arrows do not jump between pages.
+    if Data.filter-total > 0: Rectangle {
+        height: min(Data.filter-total, 4) * 48px - 4px;
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px;
+            for tag in Data.filter-tags: TagRow {
+                tag: tag;
+            }
+            if Data.filter-tags.length == 0: Label {
+                text: "No tag has that name.";
+            }
+        }
+    }
+
+    if Data.filter-total > 4: HorizontalLayout {
+        spacing: 8px;
+        Button {
+            icon: Icons.left;
+            label: "Previous page of tags";
+            clicked => {
+                Act.page-tags(-1);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: "Page " + Data.filter-page + " of " + Data.filter-pages;
+            color: Theme.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        Button {
+            icon: Icons.right;
+            label: "Next page of tags";
+            clicked => {
+                Act.page-tags(1);
+            }
+        }
+    }
+
+    if Data.filter-total > 0: HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: "All";
+            label: "Show all tags";
+            horizontal-stretch: 1;
+            clicked => {
+                Act.show-all-tags(true);
+            }
+        }
+
+        Button {
+            text: "None";
+            label: "Hide all tags";
+            horizontal-stretch: 1;
+            clicked => {
+                Act.show-all-tags(false);
+            }
+        }
+    }
+
+    Button {
+        text: "Close";
+        primary: true;
+        clicked => {
+            root.closed();
+        }
+        init => {
+            self.take-focus();
+        }
+    }
+}

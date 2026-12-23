@@ -1,0 +1,393 @@
+// The list: a line on the left with the circles on top, one branch per level of
+// steps (lines are always 2px) and a background band that alternates between groups.
+import { ListView } from "std-widgets.slint";
+import { Theme, Label, Icon, Icons } from "theme.slint";
+import { Button, Segmented } from "widgets.slint";
+import { Row, Data, Act } from "data.slint";
+
+component Circle inherits Rectangle {
+    in property <Row> item;
+    in property <length> size;
+    in property <length> ring;
+    property <bool> focused: keys.has-focus;
+
+    width: 44px;
+    height: 36px;
+
+    accessible-role: checkbox;
+    accessible-label: item.title;
+    accessible-checkable: true;
+    accessible-checked: item.done;
+    accessible-action-default => {
+        Act.toggle(item.id, item.path);
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        border-radius: root.size / 2;
+        background: root.item.done ? Theme.tag(root.item.color) : touch.has-hover ? Theme.surface2 : Theme.bg;
+        border-width: root.ring + (touch.has-hover || root.focused ? 1px : 0px);
+        border-color: root.focused ? Theme.text : Theme.tag(root.item.color);
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Act.toggle(root.item.id, root.item.path);
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                Act.toggle(root.item.id, root.item.path);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// S-curve from one branch to the next: it leaves and arrives vertically, without corners.
+component Bend inherits Path {
+    in property <length> from;
+    in property <length> to;
+    in property <length> start;
+    in property <length> rise;
+    // Origin on a whole pixel, so that the stroke covers the same pixels as straight lines.
+    property <length> pad: round(4px / 1phx) * 1phx;
+
+    // Slint shrinks the drawing by the stroke width and shifts it by half of it.
+    x: -pad;
+    y: start - self.stroke-width / 2;
+    width: 128px;
+    height: rise + self.stroke-width;
+    viewbox-width: (self.width - self.stroke-width) / 1px;
+    viewbox-height: rise / 1px;
+
+    MoveTo { x: (root.from + root.pad - root.stroke-width / 2) / 1px; y: 0; }
+    CubicTo {
+        control-1-x: (root.from + root.pad - root.stroke-width / 2) / 1px; control-1-y: root.rise / 2px;
+        control-2-x: (root.to + root.pad - root.stroke-width / 2) / 1px; control-2-y: root.rise / 2px;
+        x: (root.to + root.pad - root.stroke-width / 2) / 1px; y: root.rise / 1px;
+    }
+}
+
+// Outline joining the line and the circle: four arcs tangent to both. With the line
+// and the diameter snapped to pixels, the ends meet the straight line.
+component Contour inherits Path {
+    in property <length> size;
+    in property <length> line;
+    property <float> r: size / 2px;
+    property <float> half: line / 2px;
+    property <float> rho: r / 2;                    // arc radius
+    property <float> a: half + rho;
+    property <float> h: sqrt((r + rho) * (r + rho) - a * a); // where the arc leaves the line
+    property <float> tx: r * a / (r + rho);         // where it touches the circle
+    property <float> ty: r * h / (r + rho);
+    // Half height: a whole number of pixels from the edge of the circle.
+    out property <length> reach: size / 2 + ceil((h * 1px - size / 2) / 1phx) * 1phx;
+    property <float> c: reach / 1px;
+
+    width: size;
+    height: 2 * reach;
+    viewbox-width: 2 * r;
+    viewbox-height: 2 * c;
+
+    MoveTo { x: root.r - root.half; y: 0; }
+    LineTo { x: root.r - root.half; y: root.c - root.h; }
+    ArcTo { radius-x: root.rho; radius-y: root.rho; sweep: true; x: root.r - root.tx; y: root.c - root.ty; }
+    LineTo { x: root.r - root.tx; y: root.c + root.ty; }
+    ArcTo { radius-x: root.rho; radius-y: root.rho; sweep: true; x: root.r - root.half; y: root.c + root.h; }
+    LineTo { x: root.r - root.half; y: 2 * root.c; }
+    LineTo { x: root.r + root.half; y: 2 * root.c; }
+    LineTo { x: root.r + root.half; y: root.c + root.h; }
+    ArcTo { radius-x: root.rho; radius-y: root.rho; sweep: true; x: root.r + root.tx; y: root.c + root.ty; }
+    LineTo { x: root.r + root.tx; y: root.c - root.ty; }
+    ArcTo { radius-x: root.rho; radius-y: root.rho; sweep: true; x: root.r + root.half; y: root.c - root.h; }
+    LineTo { x: root.r + root.half; y: 0; }
+    Close { }
+}
+
+component TimelineRow inherits Rectangle {
+    in property <Row> item;
+    property <bool> task: item.kind == 1;
+    // On narrow screens the branches move closer, to leave room for the names.
+    property <length> gap: self.width < 480px ? 18px : 22px;
+    // Lines and circles are measured in screen pixels: same width and same centre
+    // at any scale.
+    property <float> line-px: max(1, round(2px / 1phx));
+    property <length> line: line-px * 1phx;
+    pure function lane-x(lane: int) -> length {
+        return round((28px + lane * root.gap) / 1phx - root.line-px / 2) * 1phx + root.line / 2;
+    }
+    // Diameter with the same parity as the line, so that the edges fall on whole pixels.
+    pure function ring-size(d: length) -> length {
+        return (round(d / 1phx) + mod(round(d / 1phx) + root.line-px, 2)) * 1phx;
+    }
+
+    // All curves are alike and sit at the same distance from the centre of the circle,
+    // both on the way out and on the way back.
+    property <length> bend: 22px;
+    property <length> clear: 14px;
+    property <length> fade: 22px;
+
+    property <bool> fork: item.depth > item.prev;
+    property <int> closes: max(0, item.depth - item.next);
+    property <bool> branched: item.deepest > 0;
+    property <bool> on-main: item.kind != 0 && item.depth == 0;  // circle on the main line
+    // The colour ends on this row: on a task without steps or after the last return.
+    property <bool> ends: branched ? item.next == 0 : on-main;
+
+    property <length> mid: task ? 22px : 19px;
+    // Space at the top: for the outgoing curve, or for the task colour to enter the line.
+    property <length> top: fork ? bend + clear - mid : on-main ? 18px : 0px;
+    property <length> node-x: lane-x(item.depth);
+    property <length> node-y: top + mid + (!task && item.meta != "" ? 16px : 0px);
+    property <length> open-size: ring-size(item.level == 0 ? 26px : item.level == 1 ? 20px : item.level == 2 ? 16px : 14px);
+    // Completed: little more than the stroke of the days. The text does not move.
+    property <length> size: item.done ? ring-size(12px) : open-size;
+    property <length> text-x: node-x + open-size / 2 + 8px;
+    property <color> ink: item.done ? Theme.faded : item.late ? Theme.warn : Theme.text;
+    property <length> right-room: task && item.progress != "" ? 82px : 12px;
+    // On wide screens the content stops here; the wheel still works beside it.
+    property <length> span: min(self.width, 880px);
+
+    property <length> content: item.kind == 0 ? 40px : top + (task ? 44px + (item.meta != "" ? 18px : 0px) + (item.desc != "" ? 18px : 0px) : item.meta != "" ? 54px : 38px);
+    // Branches that end here return to the one above, one after the other.
+    property <length> merge-y: node-y + clear;
+    property <length> end-y: merge-y + closes * bend;
+    property <length> edge: size / 2 + 5px;          // where the outline leaves the line
+    property <length> solid-to: branched ? end-y : node-y + edge;
+
+    height: max(content, ends ? solid-to + fade : closes > 0 ? end-y : 0px);
+    background: item.light ? Theme.band : Theme.bg;
+
+    // Main line. It takes the task colour at the circle (and up to the last return of
+    // its steps), always with the same transition back to green.
+    Rectangle {
+        x: root.lane-x(0) - root.line / 2;
+        width: root.line;
+        background: Theme.line;
+    }
+
+    if root.on-main: Rectangle {
+        x: root.lane-x(0) - root.line / 2;
+        y: root.node-y - root.edge - root.fade;
+        width: root.line;
+        height: root.fade;
+        background: @linear-gradient(180deg, Theme.tag(root.item.color).with-alpha(0) 0%, Theme.tag(root.item.color) 100%);
+    }
+
+    if root.on-main || root.branched: Rectangle {
+        x: root.lane-x(0) - root.line / 2;
+        y: root.on-main ? root.node-y - root.edge : 0px;
+        width: root.line;
+        height: (root.ends ? root.solid-to : parent.height) - self.y;
+        background: Theme.tag(root.item.color);
+    }
+
+    if root.ends: Rectangle {
+        x: root.lane-x(0) - root.line / 2;
+        y: root.solid-to;
+        width: root.line;
+        height: root.fade;
+        background: @linear-gradient(180deg, Theme.tag(root.item.color) 0%, Theme.tag(root.item.color).with-alpha(0) 100%);
+    }
+
+    // Step branches: straight down to the curve where they end.
+    for i in root.item.depth: Rectangle {
+        x: root.lane-x(i + 1) - root.line / 2;
+        y: root.fork && i + 1 == root.item.depth ? root.node-y - root.clear - 1px : 0px;
+        width: root.line;
+        height: (i + 1 <= root.item.next ? root.height : root.merge-y + (root.item.depth - i - 1) * root.bend + 1px) - self.y;
+        background: Theme.tag(root.item.color);
+    }
+
+    if root.fork: Bend {
+        start: root.node-y - root.clear - root.bend;
+        rise: root.bend;
+        from: root.lane-x(root.item.depth - 1);
+        to: root.node-x;
+        stroke: Theme.tag(root.item.color);
+        stroke-width: root.line;
+    }
+
+    for i in root.closes: Bend {
+        start: root.merge-y + i * root.bend;
+        rise: root.bend;
+        from: root.lane-x(root.item.depth - i);
+        to: root.lane-x(root.item.depth - i - 1);
+        stroke: Theme.tag(root.item.color);
+        stroke-width: root.line;
+    }
+
+    // Group heading: a stroke across the line and the name beside it.
+    if item.kind == 0: Rectangle {
+        Rectangle {
+            x: root.lane-x(0) - 9px;
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 5px;
+            border-radius: 2.5px;
+            background: root.item.late ? Theme.warn : root.item.color.alpha == 0 ? Theme.accent : Theme.tag(root.item.color);
+        }
+
+        Text {
+            x: root.lane-x(0) + 15px;
+            width: root.span - self.x - 12px;
+            height: parent.height;
+            text: root.item.title.to-uppercase();
+            color: root.item.late ? Theme.warn : root.item.color.alpha == 0 ? Theme.accent : Theme.tag-text(root.item.color);
+            font-size: 14px;
+            font-weight: 500;
+            letter-spacing: 1.5px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if item.kind != 0: Rectangle {
+        // Tapping the text opens the task.
+        Rectangle {
+            x: root.text-x - 6px;
+            y: 1px;
+            width: root.span - self.x - 4px;
+            height: root.content - 2px;
+            border-radius: 8px;
+            background: open.has-hover ? Theme.text.with-alpha(0.07) : transparent;
+            open := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Act.edit(root.item.id);
+                }
+            }
+        }
+
+        heading := Text {
+            x: root.text-x;
+            y: root.node-y - self.height / 2;
+            width: max(0px, root.span - self.x - root.right-room);
+            height: 22px;
+            text: root.item.title;
+            color: root.ink;
+            font-family: root.task ? Theme.title-font : "";
+            font-weight: root.task || root.item.level == 1 ? 700 : 400;
+            font-size: root.task ? (root.item.done ? 14px : 17px) : root.item.level == 1 && !root.item.done ? 14px : root.item.done ? 12px : 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.item.meta != "": Label {
+            x: root.text-x;
+            y: root.top + (root.task ? 33px : 2px);
+            // The steps button reaches down to this row: the text ends before it.
+            width: max(0px, root.span - self.x - root.right-room);
+            height: 18px;
+            text: root.item.meta;
+            font-size: 12px;
+            color: root.item.done ? Theme.faded : root.item.late ? Theme.warn : Theme.muted;
+            overflow: elide;
+        }
+
+        if root.item.desc != "": Label {
+            x: root.text-x;
+            y: root.top + (root.item.meta != "" ? 51px : 33px);
+            width: max(0px, root.span - self.x - (root.item.meta != "" ? 12px : root.right-room));
+            height: 18px;
+            text: root.item.desc;
+            font-size: 12px;
+            color: root.item.done ? Theme.faded : root.item.late ? Theme.warn : Theme.muted;
+            overflow: elide;
+        }
+
+        Contour {
+            x: root.node-x - self.width / 2;
+            y: root.node-y - self.reach;
+            size: root.size;
+            line: root.line;
+            fill: Theme.tag(root.item.color);
+        }
+
+        Circle {
+            x: root.node-x - self.width / 2;
+            y: root.node-y - self.height / 2;
+            item: root.item;
+            size: root.size;
+            ring: root.item.level == 0 ? 4px : root.item.level == 1 ? 3px : 2.5px;
+        }
+
+        if root.task && root.item.progress != "": Button {
+            x: root.width - self.width - 10px;
+            y: root.top + 2px;
+            width: 72px;
+            height: 40px;
+            text: root.item.progress;
+            icon: root.item.collapsed ? Icons.right : Icons.down;
+            label: (root.item.collapsed ? "Show steps of " : "Hide steps of ") + root.item.title;
+            clicked => {
+                Act.collapse(root.item.id);
+            }
+        }
+    }
+}
+
+export component TimelineView inherits VerticalLayout {
+    in property <bool> narrow;
+
+    public function scroll-by(delta: length) {
+        list.content-y = min(0px, max(list.visible-height - list.content-height, list.content-y - delta));
+    }
+
+    Rectangle {
+        height: top.preferred-height;
+        top := HorizontalLayout {
+            x: 0;
+            width: parent.width;
+            padding-left: 16px;
+            padding-right: 10px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 8px;
+
+            Label {
+                text: Data.summary;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            if Data.view == 0: Segmented {
+                // A narrow screen keeps room for the count.
+                width: root.narrow ? 184px : 212px;
+                options: ["By deadline", "By tag"];
+                selected: Data.by-tag ? 1 : 0;
+                chosen(i) => {
+                    Act.sort(i == 1);
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        list := ListView {
+            for row in Data.rows: TimelineRow {
+                width: list.visible-width;
+                item: row;
+            }
+        }
+
+        if Data.empty != "": Label {
+            x: 24px;
+            width: parent.width - 48px;
+            text: Data.empty;
+            font-size: 15px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

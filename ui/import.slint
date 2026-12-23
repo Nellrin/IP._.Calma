@@ -1,0 +1,116 @@
+// Bringing data in and out: calendars (.ics) and Calma backups (.json).
+import { Theme, Title, Label, Icons } from "theme.slint";
+import { Button, Field, Modal, Segmented } from "widgets.slint";
+import { Data, Act } from "data.slint";
+
+export component ImportDialog inherits Modal {
+    callback closed();
+
+    Title {
+        text: "Import and export";
+        font-size: 18px;
+    }
+
+    Label {
+        text: Data.import-hint;
+        wrap: word-wrap;
+    }
+
+    // A Calma backup can be added to what is here or take its place.
+    Label {
+        text: "Calma .json backups:";
+    }
+
+    Segmented {
+        options: ["Add only", "Replace all"];
+        selected: Data.import-replace ? 1 : 0;
+        chosen(i) => {
+            Data.import-replace = i == 1;
+        }
+    }
+
+    // The files found; tapping one imports it.
+    if Data.import-files.length > 0: Flickable {
+        height: min(files.preferred-height, 176px);
+        content-height: files.preferred-height;
+        files := VerticalLayout {
+            spacing: 4px;
+            for file in Data.import-files: Button {
+                text: file.name;
+                label: "Import " + file.name;
+                clicked => {
+                    Act.import-file(file.path);
+                }
+            }
+        }
+    }
+
+    if !Data.mobile: HorizontalLayout {
+        spacing: 8px;
+        path := Field {
+            hint: "or the path of another file";
+            horizontal-stretch: 1;
+            accepted => {
+                Act.import-file(self.text);
+            }
+        }
+
+        VerticalLayout {
+            alignment: end;
+            Button {
+                text: "Open";
+                clicked => {
+                    Act.import-file(path.text);
+                }
+            }
+        }
+    }
+
+    Button {
+        text: Data.import-past ? "Past events: import as done" : "Past events: skip";
+        clicked => {
+            Data.import-past = !Data.import-past;
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+
+    Label {
+        text: "Export";
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: ".ics calendar";
+            horizontal-stretch: 1;
+            clicked => {
+                root.closed();
+                Act.export-ics();
+            }
+        }
+
+        Button {
+            text: "All .json";
+            horizontal-stretch: 1;
+            clicked => {
+                root.closed();
+                Act.export-json();
+            }
+        }
+    }
+
+    Button {
+        text: "Close";
+        primary: true;
+        clicked => {
+            root.closed();
+        }
+        init => {
+            self.take-focus();
+        }
+    }
+}

@@ -1,0 +1,303 @@
+// Everything that passes between Rust and the interface.
+
+export struct Row {
+    kind: int,          // 0 = group heading, 1 = task, 2 = step
+    id: int,
+    path: string,       // "" = the task; "1.0" = 1st sub-step of the 2nd step
+    level: int,         // 0 task, 1..3 steps
+    title: string,
+    meta: string,
+    desc: string,
+    color: color,
+    done: bool,
+    late: bool,
+    progress: string,   // "2/5"
+    collapsed: bool,
+    depth: int,         // branch where the circle sits (0 = main line)
+    prev: int,          // branch of the previous row: if smaller, a new one opens here
+    next: int,          // branch of the next row: if smaller, those above close
+    deepest: int,       // deepest branch of this task: 0 = no steps in view
+    light: bool,        // light or dark band of the group
+}
+
+export struct DayCell {
+    day: string,
+    date: string,
+    inside: bool,
+    today: bool,
+    picked: bool,
+    dots: [color],
+    more: int,
+}
+
+export struct AgendaItem {
+    id: int,
+    name: string,
+    when: string,
+    color: color,
+    done: bool,
+}
+
+export struct WeekDay {
+    label: string,
+    date: string,
+    today: bool,
+}
+
+export struct WeekBar {
+    id: int,
+    day: int,
+    lane: int,
+    top: float,         // px inside the grid
+    height: float,
+    label-top: float,   // -1 when the name would be illegible
+    sticky: bool,       // comes from an earlier day: the name follows the top
+    name: string,
+    color: color,
+}
+
+// "+N": what did not fit side by side in a day.
+export struct WeekMore {
+    day: int,
+    top: float,
+    count: int,
+}
+
+export struct WeekChip {
+    id: int,
+    day: int,
+    line: int,
+    name: string,
+    color: color,
+}
+
+export struct HourLine {
+    y: float,
+    text: string,
+}
+
+export struct StepRow {
+    path: string,
+    level: int,         // 1..3
+    title: string,
+    done: bool,
+    editing: bool,
+}
+
+export struct TagChip {
+    name: string,
+    color: color,
+}
+
+// A tag in the filter window.
+export struct FilterTag {
+    name: string,
+    color: color,
+    shown: bool,
+}
+
+// A file that can be imported.
+export struct ImportFile {
+    name: string,
+    path: string,
+}
+
+// "Wrapped" tab: one slice, of the ring or of the months.
+export struct Share {
+    label: string,
+    value: string,
+    percent: string,
+    path: string,           // drawing in a 1000×1000 square
+    x: float,               // label centre, as a fraction of the side; < 0 = no label
+    y: float,
+}
+
+// A horizontal bar with a name.
+export struct Meter {
+    name: string,
+    detail: string,
+    value: float,           // 0..1
+    extra: float,           // second segment (missed)
+}
+
+// A day of the week in the bar chart.
+export struct Column {
+    label: string,
+    value: string,
+    height: float,          // 0..1
+    best: bool,
+}
+
+export struct Fact {
+    value: string,
+    label: string,
+    detail: string,
+}
+
+export global Stats {
+    in property <string> year;
+    in property <bool> filtered;
+    in property <string> persona;
+    in property <string> persona-detail;
+    in property <string> total;
+    in property <bool> no-tasks;
+    in property <string> done-percent;
+    in property <[Share]> ring;
+    in property <[Meter]> tags;
+    in property <[Column]> days;
+    in property <string> days-note;
+    in property <int> metric;              // 0 created, 1 done, 2 overdue, 3 hours
+    in property <int> month;               // the chosen one, 0..11
+    in property <[Share]> months;
+    in property <string> month-detail;
+    in property <[Fact]> highlights;
+    in property <[Meter]> routines;
+    in property <[Fact]> facts;
+
+    callback set-metric(int);
+    callback set-month(int);
+}
+
+export global Data {
+    in property <[Row]> rows;
+    in property <string> summary;
+    in property <string> empty;
+    in-out property <int> view;            // 0 tasks, 1 completed, 2 month, 3 week, 4 wrapped
+    in property <bool> by-tag;
+    in property <string> cal-title;
+    in property <[DayCell]> cells;
+    in property <string> agenda-title;
+    in property <[AgendaItem]> agenda;
+    in property <[WeekDay]> week;
+    in property <[WeekBar]> bars;
+    in property <[WeekMore]> more;
+    in property <float> grid-height;     // px; the grid scrolls if it does not fit
+    in property <float> scroll-y;
+    in-out property <bool> day-list;      // the list for one day, over the week
+    in property <[WeekChip]> chips;
+    in property <int> chip-lines;
+    in property <[HourLine]> hours;
+    in property <float> now-y: -1;
+    in property <int> today-column: -1;
+    in property <bool> zero-mode;
+    in property <bool> light;
+    in property <bool> mobile;
+    in property <string> data-path;
+    in-out property <bool> import-open;
+    in property <[ImportFile]> import-files;
+    in property <string> import-hint;
+    in-out property <bool> import-past;
+    in-out property <bool> import-replace;
+    in-out property <bool> filter-open;
+    in property <[FilterTag]> filter-tags;  // only those on the visible page
+    in property <int> filter-total;         // how many tags there are
+    in property <int> filter-hidden;        // how many are hidden
+    in property <int> filter-page: 1;
+    in property <int> filter-pages: 1;
+}
+
+export global Act {
+    callback show(int);
+    callback sort(bool);
+    callback toggle(int, string);
+    callback collapse(int);
+    callback edit(int);
+    callback new-task(string);             // date or ""
+    callback shift(int);
+    callback today();
+    callback pick(string);
+    callback open-week(string);
+    callback open-day(string);
+    callback week-resized(length);
+    callback set-zero-mode(bool);
+    callback export-ics();
+    callback export-json();
+    callback open-import();
+    callback import-file(string);
+    callback toggle-theme();
+    callback open-filter();
+    callback toggle-tag(string);
+    callback search-tags(string);
+    callback page-tags(int);
+    callback show-all-tags(bool);
+}
+
+export global Form {
+    in-out property <bool> open;
+    in property <bool> existing;
+    in property <bool> cancelled;
+    in-out property <string> name;
+    in-out property <string> desc;
+    in-out property <string> tags;
+    in-out property <string> minutes;
+    in-out property <string> hex;
+    in-out property <string> start-date;
+    in-out property <string> start-time;
+    in-out property <string> end-date;
+    in-out property <string> end-time;
+    in-out property <string> step-text;
+    in-out property <string> error;
+    in property <int> repeat;
+    in property <int> every;              // 0 day, 1 week, 2 month, 3 year
+    in property <string> repeat-note;
+    in property <[TagChip]> chips;
+    in-out property <int> tag;
+    in property <[color]> palette;
+    in property <[StepRow]> steps;
+    in-out property <string> selected;     // chosen step
+
+    callback tags-edited();
+    callback set-repeat(int);
+    callback set-every(int);
+    callback pick-color(color);
+    callback hex-accepted();
+    callback add-step(string);             // "" = to the task
+    callback rename-step(string);
+    callback delete-step(string);
+    callback commit-step();
+    callback cancel-step();
+    callback drag-step(int, int, int);     // row, before which row, level 0..2
+    callback nudge-step(string, bool);     // upwards?
+    callback save();
+    callback cancel();
+    callback remove();
+    callback toggle-cancelled();           // cancels or resumes, then saves
+}
+
+export global Picker {
+    in-out property <int> mode;            // 0 closed, 1 start date, 2 end date, 3 clock
+    in property <string> month-title;
+    in property <[DayCell]> cells;
+    // Clock: minutes since midnight, -1 = not chosen.
+    in-out property <int> start: -1;
+    in-out property <int> end: -1;
+    in-out property <int> active;          // 0 start, 1 end
+    in property <string> start-text;
+    in property <string> end-text;
+    in property <string> span;
+    in property <string> am-arc;
+    in property <string> pm-arc;
+    in property <length> start-x;
+    in property <length> start-y;
+    in property <length> end-x;
+    in property <length> end-y;
+
+    callback open-date(int);
+    callback shift-month(int);
+    callback choose(string);               // "" clears the date
+    callback open-clock(int);
+    callback dial-size(length);
+    callback press(length, length);
+    callback drag(length, length);
+    callback release();
+    callback select(int);
+    callback nudge(int);                   // keyboard: ± minutes
+    callback confirm();
+    callback clear();
+}
+
+export global Ask {
+    in-out property <string> text;         // "" = closed
+    in-out property <string> yes;          // "" = notice only
+    callback answer(bool);
+}

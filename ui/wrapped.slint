@@ -1,0 +1,617 @@
+// "Wrapped": the year in numbers, in shades of green only. The charts are drawings;
+// the values are always written beside them, so that nothing depends on colour.
+import { Theme, Title, Label, Icons } from "theme.slint";
+import { Button, Segmented } from "widgets.slint";
+import { Stats, Act, Share, Meter, Fact } from "data.slint";
+
+component Card inherits Rectangle {
+    in property <string> title;
+    background: Theme.surface;
+    border-radius: 14px;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        alignment: start;
+        if root.title != "": Title {
+            text: root.title;
+            font-size: 17px;
+        }
+
+        @children
+    }
+}
+
+component Swatch inherits VerticalLayout {
+    in property <color> tint;
+    alignment: center;
+    width: 12px;
+    Rectangle {
+        height: 12px;
+        border-radius: 3px;
+        background: root.tint;
+    }
+}
+
+component Ring inherits Rectangle {
+    width: 210px;
+    height: 210px;
+    // A year without tasks: only the ring track remains.
+    if Stats.no-tasks: Rectangle {
+        width: parent.width * 0.96;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: self.x;
+        border-radius: self.width / 2;
+        border-width: parent.width * 0.15;
+        border-color: Theme.bg;
+    }
+    for share[i] in Stats.ring: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        commands: share.path;
+        fill: Theme.state(i);
+        stroke-width: 0px;
+    }
+    VerticalLayout {
+        alignment: center;
+        Title {
+            text: Stats.done-percent;
+            font-size: 38px;
+            horizontal-alignment: center;
+        }
+
+        Label {
+            text: "completed";
+            horizontal-alignment: center;
+        }
+
+        Label {
+            text: Stats.total;
+            horizontal-alignment: center;
+            font-size: 12px;
+        }
+    }
+}
+
+component Legend inherits VerticalLayout {
+    spacing: 8px;
+    alignment: center;
+    for share[i] in Stats.ring: HorizontalLayout {
+        spacing: 8px;
+        Swatch {
+            tint: Theme.state(i);
+        }
+
+        Text {
+            text: share.label;
+            color: Theme.text;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Label {
+            text: share.value;
+            horizontal-alignment: right;
+        }
+
+        Text {
+            width: 40px;
+            text: share.percent;
+            color: Theme.text;
+            font-weight: 700;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component RingCard inherits Card {
+    in property <bool> narrow;
+
+    Title {
+        text: Stats.persona;
+        font-size: 24px;
+        color: Theme.accent;
+        wrap: word-wrap;
+    }
+
+    Label {
+        text: Stats.persona-detail;
+        wrap: word-wrap;
+    }
+
+    // Centred, with a short legend: the numbers stay close to the names.
+    if !root.narrow: HorizontalLayout {
+        alignment: center;
+        spacing: 48px;
+        Ring { }
+
+        Legend {
+            width: 360px;
+        }
+    }
+
+    if root.narrow: HorizontalLayout {
+        alignment: center;
+        Ring { }
+    }
+
+    if root.narrow: Legend { }
+}
+
+// A bar of one or two segments over a track.
+component Bar inherits Rectangle {
+    in property <float> value;
+    in property <float> extra;
+    in property <color> tint;
+    height: 8px;
+    border-radius: 4px;
+    background: Theme.bg;
+
+    Rectangle {
+        x: 0;
+        width: root.value > 0 ? max(4px, parent.width * root.value) : 0px;
+        border-radius: 4px;
+        background: root.tint;
+    }
+
+    if root.extra > 0: Rectangle {
+        x: parent.width * root.value + (root.value > 0 ? 2px : 0px);
+        width: max(4px, parent.width * root.extra - (root.value > 0 ? 2px : 0px));
+        border-radius: 4px;
+        background: Theme.state(3);
+    }
+}
+
+component TagsCard inherits Card {
+    title: "Tags of the year";
+
+    if Stats.tags.length == 0: Label {
+        text: "There are no tasks in this year yet.";
+    }
+
+    for tag[i] in Stats.tags: VerticalLayout {
+        spacing: 3px;
+        Text {
+            text: tag.name;
+            color: Theme.text;
+            font-weight: 700;
+            overflow: elide;
+        }
+
+        Bar {
+            value: tag.value;
+            // In list order; the sixth is "Others".
+            tint: Theme.state(i);
+        }
+
+        Label {
+            text: tag.detail;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component DaysCard inherits Card {
+    title: "Days of the week";
+
+    Rectangle {
+        height: 150px;
+        property <length> slot: (self.width - 36px) / 7;
+        for day[i] in Stats.days: Rectangle {
+            x: i * (parent.slot + 6px);
+            width: parent.slot;
+
+            Label {
+                y: 110px - 96px * day.height;
+                height: 18px;
+                width: parent.width;
+                text: day.value;
+                horizontal-alignment: center;
+                font-size: 12px;
+            }
+
+            Rectangle {
+                y: 128px - self.height;
+                width: parent.width;
+                height: max(3px, 96px * day.height);
+                border-radius: 4px;
+                background: day.best ? Theme.accent : Theme.line.with-alpha(0.5);
+            }
+
+            Label {
+                y: 132px;
+                height: 18px;
+                width: parent.width;
+                text: day.label;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    Label {
+        text: Stats.days-note;
+        wrap: word-wrap;
+    }
+}
+
+component Pie inherits Rectangle {
+    width: 210px;
+    height: 210px;
+
+    // No data: a faded disc in place of the pie.
+    Rectangle {
+        width: parent.width * 0.96;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: self.x;
+        border-radius: self.width / 2;
+        background: Theme.bg;
+    }
+
+    for share[i] in Stats.months: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        commands: share.path;
+        fill: Theme.month(i);
+        stroke-width: 0px;
+    }
+
+    // The chosen month gets an outline. Slint shrinks the drawing by the stroke width,
+    // so the box grows by as much and the outline sits on the slice.
+    for share[i] in Stats.months: Path {
+        property <length> edge: 3px;
+        visible: i == Stats.month;
+        x: -edge / 2;
+        y: -edge / 2;
+        width: parent.width + edge;
+        height: parent.height + edge;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        commands: share.path;
+        fill: transparent;
+        stroke: Theme.text;
+        stroke-width: edge;
+    }
+
+    for share[i] in Stats.months: Text {
+        visible: share.x >= 0;
+        x: parent.width * share.x - self.width / 2;
+        y: parent.height * share.y - self.height / 2;
+        text: share.label;
+        color: Theme.month-ink(i);
+        font-size: 11px;
+        font-weight: 700;
+    }
+}
+
+component MonthRow inherits Rectangle {
+    in property <Share> share;
+    in property <bool> chosen;
+    in property <string> name;
+    in property <color> tint;
+    callback clicked();
+
+    height: 32px;
+    border-radius: 8px;
+    background: chosen || touch.has-hover ? Theme.bg : transparent;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: Theme.text;
+
+    accessible-role: button;
+    accessible-label: root.name + ": " + root.share.value + ", " + root.share.percent;
+    accessible-action-default => {
+        clicked();
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        Swatch {
+            tint: root.tint;
+        }
+
+        Text {
+            width: 76px;
+            text: root.name;
+            color: Theme.text;
+            font-weight: root.chosen ? 700 : 400;
+            vertical-alignment: center;
+        }
+
+        Label {
+            text: root.share.value;
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            font-size: 12px;
+            overflow: elide;
+        }
+
+        Text {
+            width: 36px;
+            text: root.share.percent;
+            color: Theme.text;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component MonthsCard inherits Card {
+    title: "Month by month";
+    property <[string]> names: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+    Segmented {
+        options: ["Created", "Done", "Overdue", "Hours"];
+        selected: Stats.metric;
+        chosen(i) => {
+            Stats.set-metric(i);
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Pie { }
+    }
+
+    Label {
+        text: Stats.month-detail;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    VerticalLayout {
+        spacing: 2px;
+        for share[i] in Stats.months: MonthRow {
+            tint: Theme.month(i);
+            name: root.names[i];
+            share: share;
+            chosen: i == Stats.month;
+            clicked => {
+                Stats.set-month(i);
+            }
+        }
+    }
+}
+
+component RoutinesCard inherits Card {
+    title: "Routines";
+
+    if Stats.routines.length == 0: Label {
+        text: "Mark a repeating task as done to start counting.";
+        wrap: word-wrap;
+    }
+
+    for fact in Stats.highlights: HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Label {
+                text: fact.label;
+                font-size: 12px;
+            }
+
+            Text {
+                text: fact.value;
+                color: Theme.text;
+                font-weight: 700;
+                overflow: elide;
+            }
+        }
+
+        Label {
+            text: fact.detail;
+            horizontal-alignment: right;
+        }
+    }
+
+    if Stats.routines.length > 0: HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        padding-top: 4px;
+        Swatch {
+            tint: Theme.state(0);
+        }
+
+        Label {
+            text: "done   ";
+        }
+
+        Swatch {
+            tint: Theme.state(3);
+        }
+
+        Label {
+            text: "missed";
+        }
+    }
+
+    for routine in Stats.routines: VerticalLayout {
+        spacing: 3px;
+        padding-top: 4px;
+        Text {
+            text: routine.name;
+            color: Theme.text;
+            overflow: elide;
+        }
+
+        Bar {
+            value: routine.value;
+            extra: routine.extra;
+            tint: Theme.state(0);
+        }
+
+        Label {
+            text: routine.detail;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+
+    if Stats.routines.length > 0: Label {
+        text: "Misses are only counted since Calma began keeping history.";
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+}
+
+component FactsCard inherits Card {
+    title: "Fun facts";
+
+    if Stats.facts.length == 0: Label {
+        text: "They appear once some tasks are done.";
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        height: max(0px, ceil(Stats.facts.length / 2) * 92px - 8px);
+        for fact[i] in Stats.facts: Rectangle {
+            x: mod(i, 2) * (parent.width / 2 + 4px);
+            y: floor(i / 2) * 92px;
+            width: parent.width / 2 - 4px;
+            height: 84px;
+            background: Theme.bg;
+            border-radius: 10px;
+
+            VerticalLayout {
+                padding: 10px;
+                alignment: center;
+                Label {
+                    text: fact.label;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+
+                Title {
+                    text: fact.value;
+                    font-size: 19px;
+                    overflow: elide;
+                }
+
+                Label {
+                    text: fact.detail;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+export component WrappedView inherits Flickable {
+    in property <bool> narrow;
+    property <bool> two: self.width >= 760px;
+    property <length> column: (page.width - 36px) / 2;
+
+    public function scroll-by(delta: length) {
+        self.content-y = min(0px, max(self.height - self.content-height, self.content-y - delta));
+    }
+
+    content-height: page.preferred-height;
+
+    page := VerticalLayout {
+        x: (root.width - self.width) / 2;
+        y: 0;
+        width: min(root.width, 1040px);
+        padding: 12px;
+        padding-top: 4px;
+        spacing: 12px;
+        alignment: start;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                icon: Icons.left;
+                label: "Previous year";
+                clicked => {
+                    Act.shift(-1);
+                }
+            }
+
+            Title {
+                text: Stats.year;
+                font-size: 22px;
+                horizontal-stretch: 1;
+                horizontal-alignment: center;
+            }
+
+            Button {
+                icon: Icons.right;
+                label: "Next year";
+                clicked => {
+                    Act.shift(1);
+                }
+            }
+        }
+
+        if Stats.filtered: Label {
+            text: "Only the tags selected in the filter.";
+            horizontal-alignment: center;
+        }
+
+        RingCard {
+            narrow: root.narrow;
+        }
+
+        if root.two: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                width: root.column;
+                spacing: 12px;
+                alignment: start;
+                TagsCard { }
+
+                DaysCard { }
+
+                RoutinesCard { }
+            }
+
+            VerticalLayout {
+                width: root.column;
+                spacing: 12px;
+                alignment: start;
+                MonthsCard { }
+
+                FactsCard { }
+            }
+        }
+
+        if !root.two: VerticalLayout {
+            spacing: 12px;
+            TagsCard { }
+
+            DaysCard { }
+
+            MonthsCard { }
+
+            RoutinesCard { }
+
+            FactsCard { }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+# Scripts and code keep Unix line endings, even in a clone made on Windows.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.ttf binary

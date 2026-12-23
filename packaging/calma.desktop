@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Calma
+Comment=A light, unhurried task list
+Exec=@BIN@
+Icon=calma
+Terminal=false
+Categories=Office;ProjectManagement;
+StartupWMClass=calma

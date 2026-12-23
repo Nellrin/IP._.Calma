@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#2d4534"/><stop offset="1" stop-color="#1c2e22"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.75">
+      <stop offset="0" stop-color="#e3f0e3" stop-opacity="0.14"/><stop offset="1" stop-color="#e3f0e3" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sage" gradientUnits="userSpaceOnUse" x1="240" y1="200" x2="760" y2="840">
+      <stop offset="0" stop-color="#cfe0c9"/><stop offset="1" stop-color="#7fb285"/>
+    </linearGradient>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="24"/>
+      <feOffset dx="12" dy="32"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.04  0 0 0 0 0.08  0 0 0 0 0.05  0 0 0 0.6 0"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
+    <mask id="ring" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="#fff" stroke-width="148" stroke-linecap="round" /></mask>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="220" fill="url(#background)"/>
+  <rect x="40" y="40" width="944" height="944" rx="220" fill="url(#glow)"/>
+  <g filter="url(#drop)"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#sage)" stroke-width="148" stroke-linecap="round" /></g>
+  <g mask="url(#ring)">
+    <rect width="1024" height="1024" fill="#42634b"/>
+    <path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#sage)" stroke-width="148" stroke-linecap="round" transform="translate(-13 -20)"/>
+    <path d="M 674.2 252.5 A 306 306 0 0 0 212.7 448.4" fill="none" stroke="#e3f0e3" stroke-opacity="0.5" stroke-width="20" stroke-linecap="round" filter="url(#soft)"/>
+  </g>
+  
+</svg>

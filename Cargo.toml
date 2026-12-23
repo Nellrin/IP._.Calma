@@ -1,0 +1,66 @@
+[package]
+name = "calma"
+version = "2.5.2"
+edition = "2024"
+rust-version = "1.95"
+description = "A light, unhurried task list written in Rust"
+license = "Apache-2.0"
+
+[lib]
+# "cdylib" is what Android loads.
+crate-type = ["rlib", "cdylib"]
+
+# Cargo.lock pins the "blocking" crate (pulled in by accessibility) at 1.6.2: version 1.7.0
+# leaves a thread waking twice a second while the app is idle. Check before upgrading.
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+iana-time-zone = "0.1" # already pulled in by chrono
+chrono-tz = { version = "0.10", default-features = false } # time zones of imported .ics files
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# On computers, drawing is done in software (light, no GPU).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "~1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "accessibility",
+    "unstable-winit-030",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "~1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-android-activity-06",
+] }
+
+[build-dependencies]
+slint-build = "~1.19"
+winresource = "0.1" # only does anything when compiling for Windows
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[package.metadata.android]
+package = "app.calma.todo"
+apk_name = "calma"
+build_targets = ["aarch64-linux-android"]
+resources = "packaging/android/res"
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "Calma"
+icon = "@mipmap/ic_launcher"
+
+[package.metadata.android.application.activity]
+config_changes = "orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density"

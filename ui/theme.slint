@@ -1,0 +1,119 @@
+// Forest: six greens for both themes, and one warm tone reserved for overdue items.
+// A new colour has to come from this list (a test reads the contrast from here).
+// The exception is the Wrapped chart greens further down.
+import "../assets/Fredoka-Bold.ttf";
+
+export global Theme {
+    // 0 = dark, 1 = light. The window animates it, so the theme change is smooth.
+    in-out property <float> light;
+
+    property <color> forest: #1c2e22;   // dark background; in light mode, text and buttons
+    property <color> pine: #2d4534;
+    property <color> leaf: #42634b;
+    property <color> sage: #7fb285;      // buttons in dark mode
+    property <color> mist: #cfe0c9;      // light background
+    property <color> dew: #e3f0e3;    // text in dark mode
+    property <color> clay-light: #ffd0bd;
+    property <color> clay: #7a2a0f;
+
+    // Each colour: pick(dark, light).
+    pure function pick(dim: color, bright: color) -> color {
+        return bright.mix(dim, root.light);
+    }
+
+    out property <color> bg: root.pick(root.forest, root.mist);
+    out property <color> surface: root.pick(root.pine, root.dew);
+    out property <color> surface2: root.pick(root.leaf, root.sage.with-alpha(0.45));
+    out property <color> border: root.pick(root.leaf, root.leaf);
+    out property <color> band: root.pick(root.pine.with-alpha(0.5), root.sage.with-alpha(0.22));
+    out property <color> line: root.pick(root.sage, root.leaf);
+    out property <color> text: root.pick(root.dew, root.forest);
+    out property <color> muted: root.pick(root.mist, root.pine);
+    out property <color> accent: root.pick(root.sage, root.forest);    // buttons
+    out property <color> on-accent: root.pick(root.forest, root.dew);
+    out property <color> warn: root.pick(root.clay-light, root.clay);
+    out property <color> faded: root.pick(root.dew.with-alpha(0.5), root.forest.with-alpha(0.6));
+    out property <color> scrim: root.pick(root.forest.with-alpha(0.7), root.forest.with-alpha(0.45));
+    out property <string> title-font: "Fredoka";
+
+    // Wrapped greens, for charts only (dark, light). Those of the ring are, in order:
+    // completed, to do, routines, overdue, cancelled; the sixth is for "Others".
+    // They stay apart for readers with colour vision deficiency, and names sit beside them.
+    public pure function state(i: int) -> color {
+        return i == 0 ? root.pick(#1ee893, #007229)     // emerald
+            : i == 1 ? root.pick(#d2fbef, #43bba7)      // mint, aqua
+            : i == 2 ? root.pick(#2aa834, #37a70f)      // grass
+            : i == 3 ? root.pick(#eef752, #3c4021)      // lime, olive
+            : i == 4 ? root.pick(#a9ad8c, #7e8462)      // lichen
+            : root.pick(#c5c616, #a4a66a);              // pistachio
+    }
+
+    // One green per month. Neighbouring slices contrast, December and January included.
+    property <[color]> months-dim: [#aed5c1, #14a88d, #1ee893, #2aa834, #a9ad8c, #d2fbef, #8bbe35, #59fce1, #969a3a, #cdd35e, #1fc093, #eef752];
+    property <[color]> months-bright: [#006a26, #5ec65f, #666d4c, #3c4021, #37a70f, #1f6a59, #43bba7, #526b07, #b1b590, #12a691, #565937, #9ba021];
+    // In light mode, which months need dark text on top (in dark mode, all of them).
+    property <[bool]> months-dark-ink: [false, true, false, false, true, false, true, false, true, true, false, true];
+    public pure function month(i: int) -> color {
+        return root.pick(root.months-dim[i], root.months-bright[i]);
+    }
+    public pure function month-ink(i: int) -> color {
+        return root.pick(root.forest, root.months-dark-ink[i] ? root.forest : root.dew);
+    }
+
+    // Tag colours are pale: the light theme darkens them, the dark theme lightens them a little.
+    public pure function tag(c: color) -> color {
+        return root.shade(c, 0.15, 0.62);
+    }
+    // For a tag colour used as text (which needs more contrast).
+    public pure function tag-text(c: color) -> color {
+        return root.shade(c, 0.45, 0.40);
+    }
+    pure function shade(c: color, white: float, black: float) -> color {
+        return rgba(c.red + (255 - c.red) * white, c.green + (255 - c.green) * white, c.blue + (255 - c.blue) * white, c.alpha)
+            .mix(rgba(c.red * black, c.green * black, c.blue * black, c.alpha), 1 - root.light);
+    }
+}
+
+export component Title inherits Text {
+    font-family: Theme.title-font;
+    font-weight: 700;
+    color: Theme.text;
+    vertical-alignment: center;
+}
+
+export component Label inherits Text {
+    color: Theme.muted;
+    font-size: 13px;
+    vertical-alignment: center;
+}
+
+// Drawings on a 24×24 grid, strokes only.
+export global Icons {
+    out property <string> filter: "M 4 5 L 20 5 L 14 12 L 14 19 L 10 17 L 10 12 Z";
+    out property <string> plus: "M 12 5 L 12 19 M 5 12 L 19 12";
+    out property <string> left: "M 15 5 L 8 12 L 15 19";
+    out property <string> right: "M 9 5 L 16 12 L 9 19";
+    out property <string> down: "M 5 9 L 12 16 L 19 9";
+    out property <string> up: "M 5 15 L 12 8 L 19 15";
+    out property <string> check: "M 4 12.5 L 9.5 18 L 20 6.5";
+    out property <string> trash: "M 4 7 L 20 7 M 9 7 L 9 4 L 15 4 L 15 7 M 6 7 L 7 20 L 17 20 L 18 7 M 10 11 L 10 16 M 14 11 L 14 16";
+    out property <string> pencil: "M 4 20 L 5 15 L 16 4 L 20 8 L 9 19 Z M 14 6 L 18 10";
+    out property <string> add-child: "M 5 4 L 5 14 L 11 14 M 16 10 L 16 18 M 12 14 L 20 14";
+    out property <string> calendar: "M 4 6 L 20 6 L 20 20 L 4 20 Z M 4 10 L 20 10 M 8 3 L 8 7 M 16 3 L 16 7";
+    out property <string> clock: "M 12 3 A 9 9 0 1 1 11.99 3 Z M 12 7 L 12 12 L 16 14";
+    out property <string> sun: "M 12 8 A 4 4 0 1 1 11.99 8 Z M 12 2 L 12 4 M 12 20 L 12 22 M 2 12 L 4 12 M 20 12 L 22 12 M 5 5 L 6.5 6.5 M 17.5 17.5 L 19 19 M 19 5 L 17.5 6.5 M 6.5 17.5 L 5 19";
+    out property <string> moon: "M 20 14.5 A 8.5 8.5 0 1 1 9.5 4 A 7 7 0 0 0 20 14.5 Z";
+    out property <string> gear: "M 4 7 L 20 7 M 4 17 L 20 17 M 9 4 L 9 10 M 15 14 L 15 20";
+}
+
+export component Icon inherits Path {
+    in property <color> tint: Theme.muted;
+    width: 18px;
+    height: 18px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: tint;
+    stroke-width: 2px;
+    stroke-line-cap: round;
+    fill: transparent;
+}
