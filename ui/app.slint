@@ -4,7 +4,7 @@ import { Button, Segmented, Modal } from "widgets.slint";
 import { Data, Act, Form, Picker, Ask, Stats } from "data.slint";
 import { WrappedView } from "wrapped.slint";
 import { TimelineView } from "timeline.slint";
-import { MonthView, WeekView, AgendaList } from "calendar.slint";
+import { MonthView, WeekView, TodayView, AgendaList } from "calendar.slint";
 import { DatePicker, ClockPicker } from "pickers.slint";
 import { Editor } from "editor.slint";
 import { ImportDialog } from "import.slint";
@@ -23,10 +23,15 @@ export component MainWindow inherits Window {
     preferred-height: 700px;
     default-font-size: 14px;
 
-    property <bool> narrow: self.width < 760px;
+    property <bool> narrow: self.width < 800px;
     property <bool> about;
     // Too narrow for the tabs and "New task" written out.
-    property <bool> tight: self.width < 920px;
+    property <bool> tight: self.width < 1040px;
+    // The lists grow with the window, in steps, as long as both sides have room.
+    property <float> scale: round(clamp(min(self.width / 1060px, self.height / 700px), 1, 1.35) * 20) / 20;
+    changed scale => {
+        Theme.scale = self.scale;
+    }
     property <bool> overlay: about || Data.day-list || Data.import-open || Data.filter-open || Ask.text != "" || Picker.mode != 0;
 
     forward-focus: root-keys;
@@ -39,6 +44,7 @@ export component MainWindow inherits Window {
     // Slint's "about" widget always uses its light-on-dark version (see its card).
     init => {
         Theme.light = Data.light ? 1 : 0;
+        Theme.scale = root.scale;
         Palette.color-scheme = ColorScheme.dark;
     }
 
@@ -96,9 +102,11 @@ export component MainWindow inherits Window {
                 Act.show(3);
             } else if (event.text == "5") {
                 Act.show(4);
-            } else if (Data.view == 4 && (event.text == Key.UpArrow || event.text == Key.PageUp)) {
+            } else if (event.text == "6") {
+                Act.show(5);
+            } else if (Data.view == 5 && (event.text == Key.UpArrow || event.text == Key.PageUp)) {
                 wrapped.scroll-by(-root.height / 3);
-            } else if (Data.view == 4 && (event.text == Key.DownArrow || event.text == Key.PageDown)) {
+            } else if (Data.view == 5 && (event.text == Key.DownArrow || event.text == Key.PageDown)) {
                 wrapped.scroll-by(root.height / 3);
             } else if (Data.view >= 2 && (event.text == "t" || event.text == "T")) {
                 Act.today();
@@ -136,21 +144,22 @@ export component MainWindow inherits Window {
 
                 header := HorizontalLayout {
                     y: 0;
-                    height: 60px;
+                    height: 60px * Theme.scale;
                     padding: 10px;
                     padding-left: 16px;
                     spacing: 8px;
                     Title {
                         text: "Calma";
                         color: Theme.accent;
-                        font-size: 24px;
+                        font-size: 24px * Theme.scale;
                         horizontal-stretch: root.narrow ? 1 : 0;
                     }
 
                     if !root.narrow: Segmented {
-                        options: ["Tasks", root.tight ? "Done" : "Completed", "Month", "Week", "Wrapped"];
+                        options: ["Tasks", root.tight ? "Done" : "Completed", "Month", "Week", "Today", "Wrapped"];
                         selected: Data.view;
-                        width: root.tight ? 396px : 496px;
+                        width: (root.tight ? 452px : 588px) * Theme.scale;
+                        scale: Theme.scale;
                         chosen(i) => {
                             Act.show(i);
                         }
@@ -162,6 +171,7 @@ export component MainWindow inherits Window {
 
                     // Filled when some tags are hidden.
                     Button {
+                        scale: Theme.scale;
                         icon: Icons.filter;
                         label: Data.filter-hidden > 0 ? "Filter by tag (hidden: " + Data.filter-hidden + ")" : "Filter by tag";
                         selected: Data.filter-hidden > 0;
@@ -171,6 +181,7 @@ export component MainWindow inherits Window {
                     }
 
                     Button {
+                        scale: Theme.scale;
                         icon: Data.light ? Icons.moon : Icons.sun;
                         label: Data.light ? "Switch to the dark theme" : "Switch to the light theme";
                         clicked => {
@@ -179,6 +190,7 @@ export component MainWindow inherits Window {
                     }
 
                     Button {
+                        scale: Theme.scale;
                         icon: Icons.gear;
                         label: "Settings and about";
                         clicked => {
@@ -187,6 +199,7 @@ export component MainWindow inherits Window {
                     }
 
                     Button {
+                        scale: Theme.scale;
                         text: root.tight ? "" : "New task";
                         icon: Icons.plus;
                         label: "New task";
@@ -202,22 +215,50 @@ export component MainWindow inherits Window {
                     // The bottom bar takes its height plus 4px, and another 4px so that it does not touch the list.
                     height: parent.height - self.y - (root.narrow ? nav.height + 8px : 0px);
 
-                    list := TimelineView {
-                        visible: Data.view < 2;
-                        narrow: root.narrow;
-                    }
+                    // On a phone, a sideways swipe moves to the tab beside this one. In a week
+                    // that does not fit, the grid moves first, up to its first or last day;
+                    // on the title and the names of the days, the swipe always changes tab.
+                    swipe := SwipeGestureHandler {
+                        property <length> pull: self.current-position.x - self.pressed-position.x;
+                        property <bool> free: Data.view != 3 || self.pressed-position.y < 74px;
+                        enabled: Data.mobile;
+                        handle-swipe-left: Data.view < 5 && (free || Data.week-end);
+                        handle-swipe-right: Data.view > 0 && (free || Data.week-start);
+                        swiped => {
+                            if (self.pull < -48px) {
+                                Act.show(Data.view + 1);
+                            } else if (self.pull > 48px) {
+                                Act.show(Data.view - 1);
+                            }
+                        }
 
-                    if Data.view == 2: MonthView {
-                        narrow: root.narrow;
-                    }
+                        Rectangle {
+                            x: swipe.swiping ? clamp(swipe.pull / 3, -60px, 60px) : 0px;
+                            animate x { duration: 120ms; easing: ease-out; }
+                            width: parent.width;
 
-                    if Data.view == 3: WeekView {
-                        narrow: root.narrow;
-                    }
+                            list := TimelineView {
+                                visible: Data.view < 2;
+                                narrow: root.narrow;
+                            }
 
-                    wrapped := WrappedView {
-                        visible: Data.view == 4;
-                        narrow: root.narrow;
+                            if Data.view == 2: MonthView {
+                                narrow: root.narrow;
+                            }
+
+                            if Data.view == 3: WeekView {
+                                narrow: root.narrow;
+                            }
+
+                            if Data.view == 4: TodayView {
+                                narrow: root.narrow;
+                            }
+
+                            wrapped := WrappedView {
+                                visible: Data.view == 5;
+                                narrow: root.narrow;
+                            }
+                        }
                     }
                 }
 
@@ -227,7 +268,7 @@ export component MainWindow inherits Window {
                     y: parent.height - self.height - 4px;
                     width: parent.width - 12px;
                     height: 52px;
-                    options: ["Tasks", "Done", "Month", "Week", "Wrapped"];
+                    options: ["Tasks", "Done", "Month", "Week", "Today", "Wrapped"];
                     selected: Data.view;
                     chosen(i) => {
                         Act.show(i);

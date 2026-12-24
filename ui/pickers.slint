@@ -283,3 +283,143 @@ export component ClockPicker inherits Modal {
         false
     }
 }
+
+// Part of a colour, by hand: the arrow keys and the pointer move the ring.
+component ColourPad inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <float> across;            // 0..1
+    in property <float> down;              // 0..1
+    in property <length> ring: 20px;
+    callback moved-to(float, float);
+
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: value;
+
+    @children
+
+    Rectangle {
+        x: parent.width * root.across - self.width / 2;
+        y: parent.height * root.down - self.height / 2;
+        width: root.ring;
+        height: root.ring;
+        border-radius: root.ring / 2;
+        border-width: keys.has-focus ? 4px : 3px;
+        border-color: Theme.dew;
+        Rectangle {
+            width: parent.width - 6px;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: Theme.forest;
+        }
+    }
+
+    function point(x: length, y: length) {
+        root.moved-to(clamp(x / root.width, 0, 1), clamp(y / root.height, 0, 1));
+    }
+
+    touch := TouchArea {
+        mouse-cursor: crosshair;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                keys.focus();
+                root.point(self.mouse-x, self.mouse-y);
+            }
+        }
+        moved => {
+            root.point(self.mouse-x, self.mouse-y);
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                root.moved-to(max(0, root.across - 0.02), root.down);
+            } else if (event.text == Key.RightArrow) {
+                root.moved-to(min(1, root.across + 0.02), root.down);
+            } else if (event.text == Key.UpArrow) {
+                root.moved-to(root.across, max(0, root.down - 0.02));
+            } else if (event.text == Key.DownArrow) {
+                root.moved-to(root.across, min(1, root.down + 0.02));
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+}
+
+// Every RGB colour: the bar chooses the hue and the square how strong and how bright it is.
+// It is painted as the theme will show it.
+export component ColourMap inherits VerticalLayout {
+    in property <color> chosen;
+    callback picked(color);
+
+    // Fractions of the drawing. They are kept because a grey has no hue of its own.
+    property <float> hue;
+    property <float> strength;
+    property <float> brightness;
+    property <color> pure: hsv(hue * 360, 1, 1);
+
+    pure function same(a: color, b: color) -> bool {
+        return a.red == b.red && a.green == b.green && a.blue == b.blue;
+    }
+    function follow() {
+        if (!same(chosen, hsv(hue * 360, strength, brightness))) {
+            if (chosen.to-hsv().saturation > 0) {
+                hue = chosen.to-hsv().hue / 360;
+            }
+            strength = chosen.to-hsv().saturation;
+            brightness = chosen.to-hsv().value;
+        }
+    }
+    function pick() {
+        root.picked(hsv(hue * 360, strength, brightness));
+    }
+
+    changed chosen => {
+        follow();
+    }
+    init => {
+        follow();
+    }
+    spacing: 10px;
+
+    ColourPad {
+        height: 170px;
+        label: "Strength and brightness";
+        value: round(root.strength * 100) + "%, " + round(root.brightness * 100) + "%";
+        across: root.strength;
+        down: 1 - root.brightness;
+        background: Theme.tag(root.pure);
+        moved-to(x, y) => {
+            root.strength = x;
+            root.brightness = 1 - y;
+            root.pick();
+        }
+        Rectangle {
+            background: @linear-gradient(90deg, Theme.tag(#ffffff) 0%, Theme.tag(#ffffff).with-alpha(0) 100%);
+        }
+
+        Rectangle {
+            background: @linear-gradient(180deg, Theme.tag(#000000).with-alpha(0) 0%, Theme.tag(#000000) 100%);
+        }
+    }
+
+    ColourPad {
+        height: 24px;
+        label: "Hue";
+        value: round(root.hue * 360) + " degrees";
+        across: root.hue;
+        down: 0.5;
+        background: @linear-gradient(90deg, Theme.tag(#ff0000) 0%, Theme.tag(#ffff00) 16.67%, Theme.tag(#00ff00) 33.33%, Theme.tag(#00ffff) 50%, Theme.tag(#0000ff) 66.67%, Theme.tag(#ff00ff) 83.33%, Theme.tag(#ff0000) 100%);
+        moved-to(x, _) => {
+            // The far end is red again, which would jump back to the start.
+            root.hue = min(x, 0.999);
+            root.pick();
+        }
+    }
+}

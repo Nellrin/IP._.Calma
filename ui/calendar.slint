@@ -6,43 +6,68 @@ export global Days {
     out property <[string]> short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 }
 
-// ‹ title › and "Today"; used by both month and week.
-component CalendarBar inherits HorizontalLayout {
-    padding-left: 12px;
-    padding-right: 10px;
-    padding-top: 4px;
-    padding-bottom: 4px;
+// ‹ title ›, together: the arrows stay where they are while the title changes.
+export component Pages inherits HorizontalLayout {
+    in property <string> title;
+    in property <length> title-width;
+    in property <length> title-size: 18px;
+    in property <string> previous: "Previous";
+    in property <string> next: "Next";
+
     spacing: 6px;
+    alignment: center;
 
     Button {
         icon: Icons.left;
-        label: "Previous";
+        label: root.previous;
         clicked => {
             Act.shift(-1);
         }
     }
 
     Title {
-        text: Data.cal-title;
-        font-size: 17px;
-        horizontal-stretch: 1;
+        width: root.title-width;
+        text: root.title;
+        font-size: root.title-size;
         horizontal-alignment: center;
         overflow: elide;
     }
 
     Button {
         icon: Icons.right;
-        label: "Next";
+        label: root.next;
         clicked => {
             Act.shift(1);
         }
     }
 
-    Button {
-        text: "Today";
-        clicked => {
-            Act.today();
+    @children
+}
+
+// The month or the week in view, and "Today", which returns to the current one.
+component CalendarBar inherits Rectangle {
+    in property <length> title-width;
+    in property <bool> single;             // one day: only its name
+
+    height: 48px;
+    if !root.single: Pages {
+        y: 4px;
+        height: 40px;
+        title: Data.cal-title;
+        title-width: min(root.title-width, root.width - 184px);
+        Button {
+            text: "Today";
+            clicked => {
+                Act.today();
+            }
         }
+    }
+
+    if root.single: Title {
+        text: Data.cal-title;
+        font-size: 18px;
+        horizontal-alignment: center;
+        overflow: elide;
     }
 }
 
@@ -154,7 +179,7 @@ export component AgendaList inherits VerticalLayout {
             y: 21px;
             width: parent.width - 24px;
             text: item.when;
-            font-size: 11px;
+            font-size: 12px;
             overflow: elide;
         }
 
@@ -168,16 +193,62 @@ export component AgendaList inherits VerticalLayout {
     }
 }
 
+// The tasks of the chosen day, beside the calendar.
+component DayPanel inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 12px;
+    clip: true;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+        Title {
+            text: Data.agenda-title;
+            font-size: 15px;
+            height: 22px;
+            overflow: elide;
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: items.preferred-height;
+            items := AgendaList { }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            Button {
+                // The side panel is narrow: the day is named in the heading above.
+                text: "New task";
+                label: "New task on this day";
+                icon: Icons.plus;
+                primary: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    Act.new-task("picked");
+                }
+            }
+
+            Button {
+                text: "Week";
+                clicked => {
+                    Act.open-week("picked");
+                }
+            }
+        }
+    }
+}
+
 export component MonthView inherits Rectangle {
     in property <bool> narrow;
-    property <length> side: narrow ? 0px : 260px;
+    property <length> side: narrow ? 0px : clamp(self.width * 0.25, 260px, 380px);
     property <length> grid-width: self.width - side - (narrow ? 16px : 32px);
-    property <length> grid-height: narrow ? min(330px, (self.height - bar.preferred-height) * 0.62) : self.height - bar.preferred-height - 32px;
+    property <length> grid-height: narrow ? min(330px, (self.height - bar.height) * 0.62) : self.height - bar.height - 32px;
 
     bar := CalendarBar {
         y: 0;
         width: root.width;
-        height: self.preferred-height;
+        title-width: 164px;
     }
 
     for name[i] in Days.short: Label {
@@ -206,64 +277,26 @@ export component MonthView inherits Rectangle {
         }
     }
 
-    Rectangle {
+    DayPanel {
         x: root.narrow ? 8px : root.width - root.side - 10px;
         y: root.narrow ? grid.y + grid.height + 8px : bar.height;
         width: root.narrow ? root.width - 16px : root.side;
         height: root.height - self.y - 8px;
-        background: Theme.surface;
-        border-radius: 12px;
-        clip: true;
-
-        VerticalLayout {
-            padding: 10px;
-            spacing: 6px;
-            Title {
-                text: Data.agenda-title;
-                font-size: 15px;
-                height: 22px;
-                overflow: elide;
-            }
-
-            Flickable {
-                vertical-stretch: 1;
-                content-height: items.preferred-height;
-                items := AgendaList { }
-            }
-
-            HorizontalLayout {
-                spacing: 6px;
-                Button {
-                    // The side panel is narrow: the day is named in the heading above.
-                    text: "New task";
-                    label: "New task on this day";
-                    icon: Icons.plus;
-                    primary: true;
-                    horizontal-stretch: 1;
-                    clicked => {
-                        Act.new-task("picked");
-                    }
-                }
-
-                Button {
-                    text: "Week";
-                    clicked => {
-                        Act.open-week("picked");
-                    }
-                }
-            }
-        }
     }
 }
 
+// A week, or a single day, from 00h00 to 23h59.
 export component WeekView inherits Rectangle {
     in property <bool> narrow;
-    property <length> axis: 40px;
+    in property <bool> single;
+    property <int> days: single ? 1 : 7;
+    property <length> axis: 48px;
     // On narrow screens the columns do not shrink: the view scrolls sideways.
-    property <length> column: max(narrow ? 128px : 60px, (self.width - axis - 8px) / 7);
+    property <length> column: max(narrow ? 128px : 60px, (self.width - axis - 8px) / days);
     property <length> chips-height: Data.chip-lines * 20px;
     property <length> gap: column >= 136px ? 16px : 10px;
-    property <length> head: 26px + chips-height;
+    property <length> names: single ? 4px : 26px;        // the names of the days
+    property <length> head: names + chips-height;
     property <length> grid-height: Data.grid-height * 1px;
 
     public function show-column(i: int) {
@@ -284,10 +317,21 @@ export component WeekView inherits Rectangle {
         show-column(Data.today-column);
     }
 
+    // At its first and last day, a sideways swipe moves on to the next tab.
+    property <bool> at-start: pan.content-x > -2px;
+    property <bool> at-end: pan.content-x < pan.width - pan.content-width + 2px;
+    changed at-start => {
+        Data.week-start = root.at-start;
+    }
+    changed at-end => {
+        Data.week-end = root.at-end;
+    }
+
     bar := CalendarBar {
         y: 0;
         width: root.width;
-        height: self.preferred-height;
+        title-width: 240px;
+        single: root.single;
     }
 
     plot := Rectangle {
@@ -315,18 +359,18 @@ export component WeekView inherits Rectangle {
             width: root.axis - 4px;
             height: 16px;
             text: hour.text;
-            font-size: 11px;
+            font-size: 12px;
             horizontal-alignment: right;
         }
     }
 
     if Data.chip-lines > 0: Label {
         x: 0;
-        y: bar.height + 24px;
+        y: bar.height + root.names - 2px;
         width: root.axis - 4px;
         height: 16px;
         text: "free";
-        font-size: 11px;
+        font-size: 12px;
         horizontal-alignment: right;
     }
 
@@ -335,11 +379,13 @@ export component WeekView inherits Rectangle {
         y: bar.height;
         width: root.width - root.axis - 4px;
         height: root.height - self.y - 8px;
-        content-width: root.column * 7;
+        content-width: root.column * root.days;
         content-height: max(self.height, root.head + root.grid-height);
         init => {
             root.show-column(Data.today-column);
             root.show-hour();
+            Data.week-start = root.at-start;
+            Data.week-end = root.at-end;
         }
 
         for day[i] in Data.week: Rectangle {
@@ -358,9 +404,75 @@ export component WeekView inherits Rectangle {
             }
         }
 
-        // One vertical line per task, from the name to the deadline; the short stroke
-        // at the top marks its start time.
-        for task in Data.bars: Rectangle {
+        if Data.now-y >= 0 && root.single: Rectangle {
+            x: 2px;
+            y: root.head + Data.now-y * 1px;
+            width: root.column - 4px;
+            height: 2px;
+            background: Theme.accent;
+        }
+
+        // A single day has room for a block per task: side by side only when they overlap.
+        for task in root.single ? Data.bars : []: Rectangle {
+            property <length> pitch: (root.column - 10px) / task.lanes;
+            x: 6px + task.lane * pitch;
+            y: root.head + task.top * 1px;
+            width: pitch - 4px;
+            height: task.height * 1px;
+            border-radius: 6px;
+            // Opaque, so that the lines of the hours do not cross the text.
+            background: Theme.tag(task.color).mix(Theme.surface, block.has-hover ? 0.45 : 0.28);
+            clip: true;
+
+            accessible-role: button;
+            accessible-label: task.name + ", " + task.when;
+            accessible-action-default => {
+                Act.edit(task.id);
+            }
+
+            Rectangle {
+                x: 0;
+                width: 5px;
+                background: Theme.tag(task.color);
+            }
+
+            // The name of a task from an earlier day stays in view while the grid scrolls.
+            Text {
+                x: 14px;
+                y: task.sticky ? max(2px, min(parent.height - 40px, -pan.content-y - task.top * 1px + 4px)) : parent.height < 24px ? 0px : 3px;
+                width: parent.width - 18px;
+                height: 19px;
+                text: task.name;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if parent.height >= 40px: Text {
+                x: 14px;
+                y: task.sticky ? max(2px, min(parent.height - 40px, -pan.content-y - task.top * 1px + 4px)) + 19px : 22px;
+                width: parent.width - 18px;
+                height: 17px;
+                text: task.when;
+                color: Theme.text;
+                font-size: 12px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            block := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Act.edit(task.id);
+                }
+            }
+        }
+
+        // In a week, one vertical line per task, from the name to the deadline; the short
+        // stroke at the top marks its start time.
+        for task in root.single ? [] : Data.bars: Rectangle {
             property <length> left: task.day * root.column + 8px + task.lane * root.gap;
             property <bool> named: task.label-top >= 0 && (task.day + 1) * root.column - left - 2px >= min(measure.preferred-width + 16px, 72px);
             property <length> stem: named && !task.sticky ? max(0px, (task.top - task.label-top) * 1px) : 0px;
@@ -373,7 +485,7 @@ export component WeekView inherits Rectangle {
 
             measure := Text {
                 text: task.name;
-                font-size: 11px;
+                font-size: 12px;
                 visible: false;
             }
 
@@ -411,7 +523,7 @@ export component WeekView inherits Rectangle {
         }
 
         // The names, horizontal, at the top of each line (above all of them).
-        for task in Data.bars: Rectangle {
+        for task in root.single ? [] : Data.bars: Rectangle {
             property <length> left: task.day * root.column + 8px + task.lane * root.gap;
             x: self.left;
             // While scrolling, the name of a long task stays in view, never past the end of its line.
@@ -436,7 +548,7 @@ export component WeekView inherits Rectangle {
                 width: parent.width - 12px;
                 text: task.name;
                 color: Theme.text;
-                font-size: 11px;
+                font-size: 12px;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -467,7 +579,7 @@ export component WeekView inherits Rectangle {
             count := Text {
                 text: "+" + extra.count;
                 color: Theme.text;
-                font-size: 10px;
+                font-size: 11px;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -496,24 +608,37 @@ export component WeekView inherits Rectangle {
             }
         }
 
-        if Data.now-y >= 0 && Data.today-column >= 0: Rectangle {
+        if Data.now-y >= 0 && Data.today-column >= 0 && !root.single: Rectangle {
             x: Data.today-column * root.column + 2px;
             y: root.head + Data.now-y * 1px;
             width: root.column - 4px;
-            height: 1px;
+            height: 2px;
             background: Theme.accent;
+        }
+
+        // In a single day the line goes behind the blocks, because over a name it would look
+        // like a completed task. This mark shows the time where a block hides the line.
+        if Data.now-y >= 0 && root.single: Rectangle {
+            x: 0;
+            y: root.head + Data.now-y * 1px - 4px;
+            width: 13px;
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.accent;
+            border-width: 1px;
+            border-color: Theme.surface;
         }
 
         // The days and the daily tasks without a time stay on top while the grid scrolls.
         Rectangle {
             x: 0;
             y: -pan.content-y;
-            width: root.column * 7;
+            width: root.column * root.days;
             height: root.head;
             background: Theme.bg;
         }
 
-        for day[i] in Data.week: Rectangle {
+        for day[i] in root.single ? [] : Data.week: Rectangle {
             x: i * root.column;
             y: -pan.content-y;
             width: root.column;
@@ -540,7 +665,7 @@ export component WeekView inherits Rectangle {
 
         for chip in Data.chips: Rectangle {
             x: chip.day * root.column + 2px;
-            y: -pan.content-y + 24px + chip.line * 20px;
+            y: -pan.content-y + root.names - 2px + chip.line * 20px;
             width: root.column - 4px;
             height: 18px;
             border-radius: 6px;
@@ -557,7 +682,7 @@ export component WeekView inherits Rectangle {
                 width: parent.width - 12px;
                 text: chip.name;
                 color: Theme.text;
-                font-size: 11px;
+                font-size: 12px;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -579,5 +704,25 @@ export component WeekView inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+// Today, hour by hour, with the list of its tasks on the right when there is room.
+export component TodayView inherits Rectangle {
+    in property <bool> narrow;
+    property <length> side: narrow ? 0px : clamp(self.width * 0.25, 260px, 380px);
+
+    WeekView {
+        x: 0;
+        width: root.width - root.side - (root.narrow ? 0px : 12px);
+        narrow: root.narrow;
+        single: true;
+    }
+
+    if !root.narrow: DayPanel {
+        x: root.width - root.side - 10px;
+        y: 48px;
+        width: root.side;
+        height: root.height - self.y - 8px;
     }
 }

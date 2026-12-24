@@ -2,7 +2,7 @@
 // steps (lines are always 2px) and a background band that alternates between groups.
 import { ListView } from "std-widgets.slint";
 import { Theme, Label, Icon, Icons } from "theme.slint";
-import { Button, Segmented } from "widgets.slint";
+import { Segmented } from "widgets.slint";
 import { Row, Data, Act } from "data.slint";
 
 component Circle inherits Rectangle {
@@ -12,7 +12,7 @@ component Circle inherits Rectangle {
     property <bool> focused: keys.has-focus;
 
     width: 44px;
-    height: 36px;
+    height: 38px * Theme.scale;
 
     accessible-role: checkbox;
     accessible-label: item.title;
@@ -64,7 +64,7 @@ component Bend inherits Path {
     // Slint shrinks the drawing by the stroke width and shifts it by half of it.
     x: -pad;
     y: start - self.stroke-width / 2;
-    width: 128px;
+    width: max(from, to) + 2 * pad;
     height: rise + self.stroke-width;
     viewbox-width: (self.width - self.stroke-width) / 1px;
     viewbox-height: rise / 1px;
@@ -113,17 +113,84 @@ component Contour inherits Path {
     Close { }
 }
 
+// Folds and unfolds what is below: an arrow and how many steps are done.
+component Fold inherits Rectangle {
+    in property <Row> item;
+    in property <length> u;
+
+    height: 32 * u;
+    border-radius: 9 * u;
+    background: touch.has-hover ? Theme.surface2 : Theme.surface;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: Theme.text;
+
+    accessible-role: button;
+    accessible-label: (item.collapsed ? "Show the steps of " : "Hide the steps of ") + item.title;
+    accessible-expandable: true;
+    accessible-expanded: !item.collapsed;
+    accessible-action-default => {
+        Act.collapse(item.id, item.path);
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6 * root.u;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 15 * root.u;
+                height: 15 * root.u;
+                commands: root.item.collapsed ? Icons.right : Icons.down;
+                tint: Theme.text;
+            }
+        }
+
+        Text {
+            text: root.item.progress;
+            color: Theme.text;
+            font-size: 14 * root.u;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    // Taller than the drawing, so that a finger can hit it.
+    touch := TouchArea {
+        y: (parent.height - self.height) / 2;
+        height: max(parent.height, 44px);
+        mouse-cursor: pointer;
+        clicked => {
+            Act.collapse(root.item.id, root.item.path);
+        }
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                Act.collapse(root.item.id, root.item.path);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
 component TimelineRow inherits Rectangle {
     in property <Row> item;
     property <bool> task: item.kind == 1;
-    // On narrow screens the branches move closer, to leave room for the names.
-    property <length> gap: self.width < 480px ? 18px : 22px;
+    property <bool> node: task || item.kind == 2;
+    // Every measure grows with the window. On narrow screens the branches move closer,
+    // to leave room for the names.
+    property <length> u: Theme.scale * 1px;
+    property <bool> compact: self.width < 480px;
+    property <length> gap: (compact ? 16 : 24) * u;
     // Lines and circles are measured in screen pixels: same width and same centre
     // at any scale.
-    property <float> line-px: max(1, round(2px / 1phx));
+    property <float> line-px: max(1, round(2 * u / 1phx));
     property <length> line: line-px * 1phx;
     pure function lane-x(lane: int) -> length {
-        return round((28px + lane * root.gap) / 1phx - root.line-px / 2) * 1phx + root.line / 2;
+        return round((28 * root.u + lane * root.gap) / 1phx - root.line-px / 2) * 1phx + root.line / 2;
     }
     // Diameter with the same parity as the line, so that the edges fall on whole pixels.
     pure function ring-size(d: length) -> length {
@@ -132,32 +199,36 @@ component TimelineRow inherits Rectangle {
 
     // All curves are alike and sit at the same distance from the centre of the circle,
     // both on the way out and on the way back.
-    property <length> bend: 22px;
-    property <length> clear: 14px;
-    property <length> fade: 22px;
+    property <length> bend: 22 * u;
+    property <length> clear: 15 * u;
+    property <length> fade: 22 * u;
 
     property <bool> fork: item.depth > item.prev;
     property <int> closes: max(0, item.depth - item.next);
     property <bool> branched: item.deepest > 0;
-    property <bool> on-main: item.kind != 0 && item.depth == 0;  // circle on the main line
+    property <bool> on-main: node && item.depth == 0;  // circle on the main line
     // The colour ends on this row: on a task without steps or after the last return.
     property <bool> ends: branched ? item.next == 0 : on-main;
 
-    property <length> mid: task ? 22px : 19px;
+    property <length> mid: (task ? 24 : 21) * u;
     // Space at the top: for the outgoing curve, or for the task colour to enter the line.
-    property <length> top: fork ? bend + clear - mid : on-main ? 18px : 0px;
+    property <length> top: fork ? bend + clear - mid : on-main ? 18 * u : 0px;
     property <length> node-x: lane-x(item.depth);
-    property <length> node-y: top + mid + (!task && item.meta != "" ? 16px : 0px);
-    property <length> open-size: ring-size(item.level == 0 ? 26px : item.level == 1 ? 20px : item.level == 2 ? 16px : 14px);
+    property <length> node-y: top + mid;
+    property <length> open-size: ring-size((item.depth == 0 ? 27 : item.depth == 1 ? 22 : item.depth == 2 ? 19 : item.depth == 3 ? 17 : 15) * u);
     // Completed: little more than the stroke of the days. The text does not move.
-    property <length> size: item.done ? ring-size(12px) : open-size;
-    property <length> text-x: node-x + open-size / 2 + 8px;
-    property <color> ink: item.done ? Theme.faded : item.late ? Theme.warn : Theme.text;
-    property <length> right-room: task && item.progress != "" ? 82px : 12px;
-    // On wide screens the content stops here; the wheel still works beside it.
-    property <length> span: min(self.width, 880px);
+    property <length> size: item.done ? ring-size(12 * u) : open-size;
+    property <length> text-x: node-x + open-size / 2 + 10 * u;
+    property <color> ink: item.done ? Theme.faded : item.late ? Theme.late : Theme.text;
+    property <color> soft: item.done ? Theme.faded : item.late ? Theme.late : Theme.muted;
 
-    property <length> content: item.kind == 0 ? 40px : top + (task ? 44px + (item.meta != "" ? 18px : 0px) + (item.desc != "" ? 18px : 0px) : item.meta != "" ? 54px : 38px);
+    // The times of every task and step line up on the right.
+    property <length> hours-width: item.hours == "" ? 0px : (compact ? 62 : 90) * u;
+    property <length> hours-x: self.width - hours-width - (compact ? 14px : 28 * u);
+    property <length> room: max(0px, hours-x - text-x - 10 * u);
+    property <length> fold-width: item.progress == "" ? 0px : (40 + 9 * item.progress.character-count) * u;
+
+    property <length> content: item.kind == 0 ? 44 * u : top + (task ? 48 * u + (item.meta != "" ? 22 * u : 0px) + (item.desc != "" ? 22 * u : 0px) : 42 * u);
     // Branches that end here return to the one above, one after the other.
     property <length> merge-y: node-y + clear;
     property <length> end-y: merge-y + closes * bend;
@@ -229,36 +300,36 @@ component TimelineRow inherits Rectangle {
     // Group heading: a stroke across the line and the name beside it.
     if item.kind == 0: Rectangle {
         Rectangle {
-            x: root.lane-x(0) - 9px;
+            x: root.lane-x(0) - 9 * root.u;
             y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 5px;
-            border-radius: 2.5px;
-            background: root.item.late ? Theme.warn : root.item.color.alpha == 0 ? Theme.accent : Theme.tag(root.item.color);
+            width: 18 * root.u;
+            height: 5 * root.u;
+            border-radius: self.height / 2;
+            background: root.item.late ? Theme.late : root.item.color.alpha == 0 ? Theme.accent : Theme.tag(root.item.color);
         }
 
         Text {
-            x: root.lane-x(0) + 15px;
-            width: root.span - self.x - 12px;
+            x: root.lane-x(0) + 16 * root.u;
+            width: parent.width - self.x - 12px;
             height: parent.height;
             text: root.item.title.to-uppercase();
-            color: root.item.late ? Theme.warn : root.item.color.alpha == 0 ? Theme.accent : Theme.tag-text(root.item.color);
-            font-size: 14px;
-            font-weight: 500;
+            color: root.item.late ? Theme.late : root.item.color.alpha == 0 ? Theme.accent : Theme.tag-text(root.item.color);
+            font-size: 15 * root.u;
+            font-weight: 600;
             letter-spacing: 1.5px;
             vertical-alignment: center;
             overflow: elide;
         }
     }
 
-    if item.kind != 0: Rectangle {
-        // Tapping the text opens the task.
+    if root.node: Rectangle {
+        // Tapping the row opens the task.
         Rectangle {
             x: root.text-x - 6px;
-            y: 1px;
-            width: root.span - self.x - 4px;
-            height: root.content - 2px;
-            border-radius: 8px;
+            y: root.top + 2 * root.u;
+            width: parent.width - self.x - (root.compact ? 6px : 16 * root.u);
+            height: root.content - self.y - 1 * root.u;
+            border-radius: 9 * root.u;
             background: open.has-hover ? Theme.text.with-alpha(0.07) : transparent;
             open := TouchArea {
                 mouse-cursor: pointer;
@@ -271,38 +342,66 @@ component TimelineRow inherits Rectangle {
         heading := Text {
             x: root.text-x;
             y: root.node-y - self.height / 2;
-            width: max(0px, root.span - self.x - root.right-room);
-            height: 22px;
+            width: min(self.preferred-width, root.room - (root.fold-width > 0px ? root.fold-width + 12 * root.u : 0px));
+            height: 28 * root.u;
             text: root.item.title;
             color: root.ink;
             font-family: root.task ? Theme.title-font : "";
-            font-weight: root.task || root.item.level == 1 ? 700 : 400;
-            font-size: root.task ? (root.item.done ? 14px : 17px) : root.item.level == 1 && !root.item.done ? 14px : root.item.done ? 12px : 13px;
+            // Bold down to the second level of sub-steps.
+            font-weight: root.item.depth <= 3 ? 700 : 400;
+            font-size: (root.item.depth == 0 ? 19 : root.item.depth == 1 ? 17 : root.item.depth == 2 ? 16 : 15) * root.u;
             vertical-alignment: center;
             overflow: elide;
         }
 
-        if root.item.meta != "": Label {
+        if root.item.meta != "": Text {
             x: root.text-x;
-            y: root.top + (root.task ? 33px : 2px);
-            // The steps button reaches down to this row: the text ends before it.
-            width: max(0px, root.span - self.x - root.right-room);
-            height: 18px;
+            y: root.top + 40 * root.u;
+            width: root.room;
+            height: 20 * root.u;
             text: root.item.meta;
-            font-size: 12px;
-            color: root.item.done ? Theme.faded : root.item.late ? Theme.warn : Theme.muted;
+            font-size: 14 * root.u;
+            font-weight: 600;
+            color: root.soft;
+            vertical-alignment: center;
             overflow: elide;
         }
 
-        if root.item.desc != "": Label {
+        if root.item.desc != "": Text {
             x: root.text-x;
-            y: root.top + (root.item.meta != "" ? 51px : 33px);
-            width: max(0px, root.span - self.x - (root.item.meta != "" ? 12px : root.right-room));
-            height: 18px;
+            y: root.top + (root.item.meta != "" ? 62 : 40) * root.u;
+            width: root.room;
+            height: 20 * root.u;
             text: root.item.desc;
-            font-size: 12px;
-            color: root.item.done ? Theme.faded : root.item.late ? Theme.warn : Theme.muted;
+            font-size: 14 * root.u;
+            color: root.soft;
+            vertical-alignment: center;
             overflow: elide;
+        }
+
+        if root.item.hours != "": Text {
+            x: root.hours-x;
+            y: root.node-y - self.height / 2 - (root.item.whole == "" ? 0 : 8) * root.u;
+            width: root.hours-width;
+            height: 20 * root.u;
+            text: root.item.hours;
+            color: root.ink;
+            font-size: (root.task ? 17 : 15) * root.u;
+            font-weight: 700;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        if root.item.whole != "": Text {
+            x: root.hours-x;
+            y: root.node-y + 1 * root.u;
+            width: root.hours-width;
+            height: 18 * root.u;
+            text: root.item.whole;
+            color: root.soft;
+            font-size: 12.5 * root.u;
+            horizontal-alignment: right;
+            vertical-alignment: center;
         }
 
         Contour {
@@ -318,20 +417,15 @@ component TimelineRow inherits Rectangle {
             y: root.node-y - self.height / 2;
             item: root.item;
             size: root.size;
-            ring: root.item.level == 0 ? 4px : root.item.level == 1 ? 3px : 2.5px;
+            ring: (root.item.depth == 0 ? 4 : root.item.depth == 1 ? 3 : 2.5) * root.u;
         }
 
-        if root.task && root.item.progress != "": Button {
-            x: root.width - self.width - 10px;
-            y: root.top + 2px;
-            width: 72px;
-            height: 40px;
-            text: root.item.progress;
-            icon: root.item.collapsed ? Icons.right : Icons.down;
-            label: (root.item.collapsed ? "Show steps of " : "Hide steps of ") + root.item.title;
-            clicked => {
-                Act.collapse(root.item.id);
-            }
+        if root.fold-width > 0px: Fold {
+            x: heading.x + heading.width + 12 * root.u;
+            y: root.node-y - self.height / 2;
+            width: root.fold-width;
+            item: root.item;
+            u: root.u;
         }
     }
 }
@@ -356,13 +450,15 @@ export component TimelineView inherits VerticalLayout {
 
             Label {
                 text: Data.summary;
+                font-size: 14px * Theme.scale;
                 horizontal-stretch: 1;
                 overflow: elide;
             }
 
             if Data.view == 0: Segmented {
                 // A narrow screen keeps room for the count.
-                width: root.narrow ? 184px : 212px;
+                width: (root.narrow ? 196px : 212px) * Theme.scale;
+                scale: Theme.scale;
                 options: ["By deadline", "By tag"];
                 selected: Data.by-tag ? 1 : 0;
                 chosen(i) => {
@@ -374,6 +470,15 @@ export component TimelineView inherits VerticalLayout {
 
     Rectangle {
         vertical-stretch: 1;
+        clip: true;
+        // The line goes on to the bottom of the window, whatever the length of the list.
+        if Data.rows.length > 0: TimelineRow {
+            y: list.content-y + list.content-height;
+            width: list.visible-width;
+            height: max(0px, parent.height - self.y);
+            item: { kind: 3, light: Data.rows[Data.rows.length - 1].light };
+        }
+
         list := ListView {
             for row in Data.rows: TimelineRow {
                 width: list.visible-width;

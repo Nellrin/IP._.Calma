@@ -1,8 +1,8 @@
 //! Puts the figures from `stats` into words for the "Wrapped" tab.
 
 use crate::model::{Store, fmt_minutes};
-use crate::stats::{self, Year};
-use crate::ui::{Column, Fact, MainWindow, Meter, Share, Stats};
+use crate::stats::{self, Work, Year};
+use crate::ui::{Column, Fact, MainWindow, Meter, Ranking, Share, Stats};
 use crate::view::{self, MONTHS};
 use crate::{clock, filter};
 use chrono::{Datelike, NaiveDateTime};
@@ -20,6 +20,8 @@ const DAYS: [(&str, &str); 7] = [
 ];
 /// Tags and routines in view; the other tags go into "Others".
 const TOP: usize = 5;
+/// Tags beside the chosen month; they take the height of the list of months.
+const MONTH_TAGS: usize = 7;
 
 /// "1 task", "3 tasks".
 fn count(n: usize, one: &str, many: &str) -> String {
@@ -94,6 +96,7 @@ fn ring(y: &Year) -> Vec<Share> {
             path: path.into(),
             x: -1.0,
             y: -1.0,
+            ..Share::default()
         })
         .collect()
 }
@@ -119,7 +122,7 @@ fn tags(y: &Year) -> Vec<Meter> {
             name: t.name.as_str().into(),
             detail: hours(t).into(),
             value: ratio(t.tasks, most),
-            extra: 0.0,
+            ..Meter::default()
         })
         .collect();
     if y.tags.len() > TOP {
@@ -135,7 +138,7 @@ fn tags(y: &Year) -> Vec<Meter> {
             name: format!("Others ({})", y.tags.len() - TOP).into(),
             detail: hours(&rest).into(),
             value: ratio(rest.tasks, most).min(1.0),
-            extra: 0.0,
+            ..Meter::default()
         });
     }
     out
@@ -171,28 +174,41 @@ fn days(y: &Year) -> (Vec<Column>, String) {
     (columns, note)
 }
 
-/// The value of a month in the chosen measure, for the slice and for the text.
-fn month_value(m: &stats::Month, metric: i32) -> (usize, String) {
-    let split = |tasks: usize, steps: usize| {
-        let mut text = count(tasks, "task", "tasks");
-        if steps > 0 {
-            text += &format!(" · {}", count(steps, "step", "steps"));
-        }
-        (tasks + steps, text)
-    };
-    match metric {
-        0 => split(m.created, m.created_steps),
-        1 => split(m.done, m.done_steps),
-        2 => (m.late, count(m.late, "delay", "delays")),
-        _ => (m.minutes as usize, fmt_minutes(m.minutes)),
+/// "3 tasks · 5 steps".
+fn amount(w: &Work) -> String {
+    let mut text = count(w.tasks, "task", "tasks");
+    if w.steps > 0 {
+        text += &format!(" · {}", count(w.steps, "step", "steps"));
+    }
+    text
+}
+
+fn time(minutes: u32) -> String {
+    match minutes {
+        0 => "0h".into(),
+        _ => fmt_minutes(minutes),
     }
 }
 
-fn months(y: &Year, metric: i32, chosen: usize) -> (Vec<Share>, String) {
-    let (values, texts): (Vec<usize>, Vec<String>) =
-        y.months.iter().map(|m| month_value(m, metric)).unzip();
+/// Created, Done and Overdue are measured by the number of tasks and steps; "Time spent"
+/// is the time of what was done.
+fn measure(metric: i32) -> usize {
+    [
+        stats::CREATED,
+        stats::COMPLETED,
+        stats::OVERDUE,
+        stats::COMPLETED,
+    ][metric.clamp(0, 3) as usize]
+}
+
+fn months(y: &Year, metric: i32) -> Vec<Share> {
+    let work = y.months.each_ref().map(|m| m.work[measure(metric)]);
+    let values = work.map(|w| match metric {
+        3 => w.minutes as usize,
+        _ => w.tasks + w.steps,
+    });
     let percents = stats::percents(&values);
-    let shares = clock::chart(&values, (0.0, 480.0))
+    clock::chart(&values, (0.0, 480.0))
         .into_iter()
         .enumerate()
         .map(|(i, (path, x, y))| {
@@ -200,24 +216,106 @@ fn months(y: &Year, metric: i32, chosen: usize) -> (Vec<Share>, String) {
             let fits = percents[i] >= 7;
             Share {
                 label: MONTHS[i].chars().take(3).collect::<String>().into(),
-                value: texts[i].as_str().into(),
+                value: amount(&work[i]).into(),
+                hours: time(work[i].minutes).into(),
                 percent: format!("{}%", percents[i]).into(),
                 path: path.into(),
                 x: if fits { x } else { -1.0 },
                 y: if fits { y } else { -1.0 },
             }
         })
+        .collect()
+}
+
+/// The tags of a month, the one that takes the most time first.
+fn month_tags(y: &Year, metric: i32, month: usize) -> Vec<Meter> {
+    let mut list: Vec<(String, Work)> = y.months[month].tags[measure(metric)]
+        .iter()
+        .map(|(name, work)| (name.clone(), *work))
         .collect();
-    let what = ["created", "completed", "overdue", "occupied"][metric.clamp(0, 3) as usize];
-    let detail = if values.iter().all(|&v| v == 0) {
-        "There is no data for this year.".into()
-    } else {
-        format!(
-            "{}: {} ({what}, {}% of the year)",
-            MONTHS[chosen], texts[chosen], percents[chosen]
-        )
+    list.sort_by_key(|(_, w)| std::cmp::Reverse((w.minutes, w.tasks + w.steps)));
+    if list.len() > MONTH_TAGS {
+        let rest = list.split_off(MONTH_TAGS - 1);
+        let mut sum = Work::default();
+        rest.iter().for_each(|(_, w)| sum.add(*w));
+        list.push((format!("Others ({})", rest.len()), sum));
+    }
+    let most = list.iter().map(|(_, w)| w.minutes).max().unwrap_or(0);
+    list.into_iter()
+        .map(|(name, w)| Meter {
+            name: name.into(),
+            detail: amount(&w).into(),
+            hours: time(w.minutes).into(),
+            value: ratio(w.minutes as usize, most as usize),
+            ..Meter::default()
+        })
+        .collect()
+}
+
+/// The first five of a list of (name, weight, text), heaviest first. What weighs nothing is
+/// left out.
+fn ranking(title: &str, items: impl Iterator<Item = (&'static str, usize, String)>) -> Ranking {
+    let mut items: Vec<_> = items.filter(|i| i.1 > 0).collect();
+    items.sort_by_key(|i| std::cmp::Reverse(i.1));
+    let most = items.first().map_or(1, |i| i.1);
+    let items = items
+        .into_iter()
+        .take(TOP)
+        .map(|(name, weight, text)| Meter {
+            name: name.into(),
+            detail: text.into(),
+            value: ratio(weight, most),
+            ..Meter::default()
+        });
+    Ranking {
+        title: title.into(),
+        items: view::model(items.collect()),
+    }
+}
+
+/// What the other cards do not show: "Days of the week" already has the days with the most
+/// and the least scheduled, and "Month by month" what was completed in each month.
+fn rankings(y: &Year) -> Vec<Ranking> {
+    let months = || MONTHS.into_iter().zip(&y.months);
+    let scheduled = |load: stats::Load| match load.tasks {
+        0 => "nothing scheduled".to_string(),
+        n => format!("{} · {}", count(n, "task", "tasks"), time(load.minutes)),
     };
-    (shares, detail)
+    // Time first; between equal times, the number of tasks.
+    let weight = |load: stats::Load| ((load.minutes as usize) << 16) + load.tasks.min(0xffff);
+    let heaviest = y.months.iter().map(|m| weight(m.load)).max().unwrap_or(0);
+    let tasks = |n: usize| count(n, "task", "tasks");
+    let days = |n: &[usize; 7], one, many| {
+        let n = *n;
+        (0..7).map(move |i| (DAYS[i].1, n[i], count(n[i], one, many)))
+    };
+    let all = [
+        ranking(
+            "Busiest months",
+            months().map(|(name, m)| (name, weight(m.load), scheduled(m.load))),
+        ),
+        // The lighter, the higher: nothing at all weighs the most.
+        ranking(
+            "Freest months",
+            months()
+                .filter(|_| heaviest > 0)
+                .map(|(name, m)| (name, heaviest + 1 - weight(m.load), scheduled(m.load))),
+        ),
+        ranking(
+            "Late finishes, by month",
+            months().map(|(name, m)| (name, m.late, tasks(m.late))),
+        ),
+        ranking(
+            "Left undone, by month",
+            months().map(|(name, m)| (name, m.missed, tasks(m.missed))),
+        ),
+        ranking(
+            "Completed, by weekday",
+            days(&y.finished, "thing done", "things done"),
+        ),
+        ranking("Delays, by weekday", days(&y.delayed, "delay", "delays")),
+    ];
+    all.into_iter().collect()
 }
 
 fn fact(label: &str, value: impl Into<String>, detail: impl Into<String>) -> Fact {
@@ -274,6 +372,7 @@ fn routines(y: &Year) -> (Vec<Fact>, Vec<Meter>) {
                 detail: detail.into(),
                 value: ratio(r.done, tries),
                 extra: ratio(r.missed, tries),
+                ..Meter::default()
             }
         })
         .collect();
@@ -291,11 +390,7 @@ pub fn facts(y: &Year) -> Vec<Fact> {
     }
     if y.streak > 1 {
         let value = format!("{} days", y.streak);
-        out.push(fact(
-            "Longest streak",
-            value,
-            "in a row with something done",
-        ));
+        out.push(fact("Longest streak", value, "with something done"));
     }
     let finished = y.on_time + y.done_late;
     if finished > 0 {
@@ -312,7 +407,10 @@ pub fn facts(y: &Year) -> Vec<Fact> {
         };
         out.push(fact("Time invested", fmt_minutes(y.spent), detail));
     }
-    let done: Vec<usize> = y.months.iter().map(|m| m.done + m.done_steps).collect();
+    let done = y.months.each_ref().map(|m| {
+        let work = m.work[stats::COMPLETED];
+        work.tasks + work.steps
+    });
     if let Some(m) = (0..12).rev().max_by_key(|&i| done[i])
         && done[m] > 0
     {
@@ -340,7 +438,11 @@ pub fn facts(y: &Year) -> Vec<Fact> {
             out.push(fact("Night owl", value, "from 18h00 onwards"));
         }
     }
-    let steps: usize = y.months.iter().map(|m| m.done_steps).sum();
+    let steps: usize = y
+        .months
+        .iter()
+        .map(|m| m.work[stats::COMPLETED].steps)
+        .sum();
     if steps > 0 {
         out.push(fact(
             "Steps crossed off",
@@ -402,9 +504,10 @@ pub fn show(
     data.set_days_note(note.into());
     data.set_metric(metric);
     data.set_month(month as i32);
-    let (shares, detail) = months(&y, metric, month.min(11));
-    data.set_months(view::model(shares));
-    data.set_month_detail(detail.into());
+    let month = month.min(11);
+    data.set_months(view::model(months(&y, metric)));
+    data.set_month_tags(view::model(month_tags(&y, metric, month)));
+    data.set_rankings(view::model(rankings(&y)));
     let (highlights, meters) = routines(&y);
     data.set_highlights(view::model(highlights));
     data.set_routines(view::model(meters));

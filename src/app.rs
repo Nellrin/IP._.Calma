@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How long an item stays in place, already faded, before moving to another section.
+/// How long a completed task stays in place, already faded, before leaving the list.
 const LINGER: Duration = Duration::from_millis(700);
 
 /// The task open in the editor. The text fields live in the interface; the
@@ -46,7 +46,10 @@ struct State {
     month: NaiveDate,
     week: NaiveDate,
     picked: NaiveDate,
-    linger: Vec<(u64, Path)>,
+    /// What is unfolded in the lists. It is not saved: on opening, everything is folded.
+    open: view::Open,
+    /// Tasks just ticked, still in the list.
+    linger: Vec<u64>,
     week_height: f32,
     draft: Option<Draft>,
     pick_month: NaiveDate,
@@ -58,7 +61,7 @@ struct State {
     hidden: BTreeSet<String>,
     tag_query: String,
     tag_page: usize,
-    /// Wrapped: the year, the measure (0 created … 3 hours) and the chosen month.
+    /// Wrapped: the year, the measure (0 created … 3 time spent) and the chosen month.
     year: i32,
     metric: i32,
     month_pick: usize,
@@ -66,6 +69,11 @@ struct State {
 
 fn today() -> NaiveDate {
     now().date()
+}
+
+/// The day whose tasks are listed beside the calendar.
+fn picked(s: &State) -> NaiveDate {
+    if s.view == 4 { today() } else { s.picked }
 }
 
 /// Rebuilds the screen that is in view.
@@ -87,20 +95,20 @@ fn refresh(ui: &MainWindow, s: &State) {
     match s.view {
         0 | 1 => {
             let (rows, n) = if s.view == 0 {
-                view::timeline(&shown, &s.linger, now)
+                view::timeline(&shown, &s.open, &s.linger, now)
             } else {
-                view::completed(&shown, &s.linger, today)
+                view::completed(&shown, &s.open, &s.linger, today)
             };
             let summary = match (s.view, n) {
                 (0, 1) => "1 task to do".to_string(),
                 (0, n) => format!("{n} tasks to do"),
-                (_, 1) => "1 completed item".to_string(),
-                (_, n) => format!("{n} completed items"),
+                (_, 1) => "1 completed task".to_string(),
+                (_, n) => format!("{n} completed tasks"),
             };
             let empty = match (rows.is_empty(), s.view) {
                 (false, _) => "",
                 (true, _) if filtered_out => "Nothing with the selected tags.",
-                (true, 1) => "Items you mark as done appear here, by tag.",
+                (true, 1) => "Tasks you mark as done appear here, by tag.",
                 _ if s.store.tasks.is_empty() => {
                     "There are no tasks yet. Create the first one with +."
                 }
@@ -125,9 +133,14 @@ fn refresh(ui: &MainWindow, s: &State) {
             data.set_agenda_title(view::agenda_title(s.picked).into());
             data.set_agenda(view::model(view::agenda(&shown, s.picked, today)));
         }
-        3 => {
-            let w = view::week(&shown, s.week, s.week_height, now);
-            data.set_cal_title(view::week_title(s.week).into());
+        3 | 4 => {
+            let w = if s.view == 3 {
+                data.set_cal_title(view::week_title(s.week).into());
+                view::week(&shown, s.week, 7, s.week_height, now)
+            } else {
+                data.set_cal_title(view::day_title(today).into());
+                view::week(&shown, today, 1, s.week_height, now)
+            };
             data.set_week(view::model(w.days));
             data.set_chip_lines(w.chip_lines);
             data.set_chips(view::model(w.chips));
@@ -135,8 +148,8 @@ fn refresh(ui: &MainWindow, s: &State) {
             data.set_more(view::model(w.more));
             data.set_grid_height(w.grid_height);
             data.set_scroll_y(w.scroll_y);
-            data.set_agenda_title(view::agenda_title(s.picked).into());
-            data.set_agenda(view::model(view::agenda(&shown, s.picked, today)));
+            data.set_agenda_title(view::agenda_title(picked(s)).into());
+            data.set_agenda(view::model(view::agenda(&shown, picked(s), today)));
             data.set_hours(view::model(w.hours));
             data.set_now_y(w.now_y);
             data.set_today_column(w.today_column);
@@ -351,6 +364,7 @@ fn replace(s: &mut State, new: Store) -> String {
     let n = new.tasks.len();
     s.store = new;
     s.hidden.clear();
+    s.open.clear();
     s.linger.clear();
     format!("Replaced: you now have {n} task(s).{kept}")
 }
@@ -393,13 +407,12 @@ fn fingerprint(ui: &MainWindow, d: &Draft) -> String {
     ]
     .join("\u{1}");
     let colors: Vec<_> = d.tags.iter().map(|t| d.colors.get(t)).collect();
-    let pending = if d.editing.is_some() {
-        f.get_step_text()
-    } else {
-        SharedString::new()
-    };
+    let pending = d
+        .editing
+        .as_ref()
+        .map(|_| (f.get_step_text(), f.get_step_time()));
     format!(
-        "{fields}\u{1}{}{:?}{:?}{colors:?}{pending}",
+        "{fields}\u{1}{}{:?}{:?}{colors:?}{pending:?}",
         d.repeat, d.every, d.steps
     )
 }
@@ -415,8 +428,19 @@ fn show_steps(ui: &MainWindow, d: &Draft) {
     let mut task = d.original.clone();
     task.steps = d.steps.clone();
     let editing = d.editing.as_ref().map(|(p, _)| &p[..]);
-    ui.global::<Form>()
-        .set_steps(view::model(view::step_rows(&task, editing, today())));
+    let f = ui.global::<Form>();
+    f.set_steps(view::model(view::step_rows(&task, editing, today())));
+    // Without its own time and dates, the task takes what its steps add up to.
+    (task.minutes, task.until, task.start, task.end) = (0, None, None, None);
+    f.set_steps_note(match task.time(&[], today()) {
+        (0, _) => SharedString::new(),
+        (total, left) => format!(
+            "The steps add up to {}, with {} still to be done.",
+            fmt_minutes(total),
+            fmt_minutes(left)
+        )
+        .into(),
+    });
 }
 
 fn show_chips(ui: &MainWindow, store: &Store, d: &mut Draft) {
@@ -648,20 +672,49 @@ fn read_form(ui: &MainWindow, d: &Draft) -> Result<Task, String> {
     Ok(t)
 }
 
-/// Closes a step's text box. If empty, a new step disappears and an existing one
-/// keeps its name.
-fn commit_step(ui: &MainWindow, d: &mut Draft) {
-    let Some((path, new)) = d.editing.take() else {
-        return;
+const STEP_TIME: &str = "Time of the step: use, for example, 45min, 2h or 3h40.";
+
+/// Closes a step's text boxes. Without a name, a new step disappears and an existing one
+/// keeps the name it had. With a time that cannot be read, they stay open (`false`).
+fn commit_step(ui: &MainWindow, d: &mut Draft) -> bool {
+    let f = ui.global::<Form>();
+    let Some((path, new)) = &d.editing else {
+        return true;
     };
-    let text = ui.global::<Form>().get_step_text().trim().to_string();
-    if !text.is_empty() {
-        if let Some(step) = step_mut(&mut d.steps, &path) {
+    let Some(minutes) = parse_minutes(&f.get_step_time()) else {
+        f.set_error(STEP_TIME.into());
+        f.set_step_clock(true);
+        return false;
+    };
+    let text = f.get_step_text().trim().to_string();
+    if text.is_empty() && *new {
+        remove_step(&mut d.steps, path);
+    } else if let Some(step) = step_mut(&mut d.steps, path) {
+        step.minutes = minutes;
+        if !text.is_empty() {
             step.title = text;
         }
-    } else if new {
-        remove_step(&mut d.steps, &path);
     }
+    d.editing = None;
+    if f.get_error() == STEP_TIME {
+        f.set_error(SharedString::new());
+    }
+    true
+}
+
+/// Opens the text boxes of a step, with the keyboard on its name or on its time.
+fn edit_step(ui: &MainWindow, d: &mut Draft, path: Path, time: bool) {
+    let Some(step) = step_mut(&mut d.steps, &path) else {
+        return;
+    };
+    let f = ui.global::<Form>();
+    f.set_step_text(step.title.as_str().into());
+    f.set_step_time(match step.minutes {
+        0 => SharedString::new(),
+        minutes => fmt_minutes(minutes).into(),
+    });
+    f.set_step_clock(time);
+    d.editing = Some((path, false));
 }
 
 /// Applies a change to the draft's step tree and redraws it.
@@ -678,10 +731,13 @@ fn save_draft(ui: &MainWindow, s: &mut State, flip: bool) {
         store,
         draft,
         hidden,
+        open,
         ..
     } = s;
     let Some(d) = draft else { return };
-    commit_step(ui, d);
+    if !commit_step(ui, d) {
+        return;
+    }
     show_steps(ui, d);
     match read_form(ui, d) {
         Ok(mut task) => {
@@ -700,6 +756,8 @@ fn save_draft(ui: &MainWindow, s: &mut State, flip: bool) {
             for tag in &task.tags {
                 hidden.remove(tag);
             }
+            // The steps may have changed places, so only the task itself stays unfolded.
+            open.retain(|(id, path)| *id != task.id || path.is_empty());
             store.upsert(task);
             save(ui, s);
             close_editor(ui, s);
@@ -851,7 +909,7 @@ fn choose_date(ui: &MainWindow, s: &State, text: SharedString) {
 // ---------------------------------------------------------------- connections
 
 fn shift(s: &mut State, by: i32) {
-    if s.view == 4 {
+    if s.view == 5 {
         s.year = s.year.saturating_add(by).clamp(1970, 2200);
     } else if s.view == 3 {
         let week = Days::new(7);
@@ -893,13 +951,19 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         save(&ui, &s);
         refresh(&ui, &s);
     });
-    on!(ui, state, Act, on_collapse, |ui, s, id: i32| {
-        if let Some(t) = s.store.task_mut(id as u64) {
-            t.collapsed = !t.collapsed;
-            save(&ui, &s);
+    on!(
+        ui,
+        state,
+        Act,
+        on_collapse,
+        |ui, s, id: i32, path: SharedString| {
+            let node = (id as u64, view::parse_path(&path));
+            if !s.open.remove(&node) {
+                s.open.insert(node);
+            }
             refresh(&ui, &s);
         }
-    });
+    );
     {
         let weak = ui.as_weak();
         let shared = state.clone();
@@ -920,17 +984,21 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
             }
             let value = !t.is_done(&path, today);
             t.set_done(&path, value, today);
-            if value && from_list {
-                s.linger.push((id, path.clone()));
+            if value && from_list && path.is_empty() {
+                s.linger.push(id);
                 let (weak, shared) = (weak.clone(), shared.clone());
                 slint::Timer::single_shot(LINGER, move || {
                     let Some(ui) = weak.upgrade() else { return };
                     let mut s = shared.borrow_mut();
-                    s.linger.retain(|(i, p)| !(*i == id && *p == path));
-                    refresh(&ui, &s);
+                    // Unticked in the meantime: it stays as it was.
+                    if s.linger.contains(&id) {
+                        s.linger.retain(|i| *i != id);
+                        s.open.retain(|(i, _)| *i != id);
+                        refresh(&ui, &s);
+                    }
                 });
             } else {
-                s.linger.retain(|(i, _)| *i != id);
+                s.linger.retain(|i| *i != id);
             }
             save(&ui, &s);
             refresh(&ui, &s);
@@ -940,7 +1008,7 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         open_editor(&ui, &mut s, Some(id as u64), None);
     });
     on!(ui, state, Act, on_new_task, |ui, s, day: SharedString| {
-        let day = (day == "picked").then_some(s.picked);
+        let day = (day == "picked").then(|| picked(&s));
         open_editor(&ui, &mut s, None, day);
     });
     on!(ui, state, Act, on_shift, |ui, s, by: i32| {
@@ -975,7 +1043,7 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         Act,
         on_open_week,
         |ui, s, _date: SharedString| {
-            s.week = view::monday(s.picked);
+            s.week = view::monday(picked(&s));
             s.view = 3;
             refresh(&ui, &s);
         }
@@ -1207,10 +1275,14 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         on_add_step,
         |ui, s, parent: SharedString| {
             with_steps(&ui, &mut s, |d| {
-                commit_step(&ui, d);
+                if !commit_step(&ui, d) {
+                    return;
+                }
                 if let Some(path) = add_step(&mut d.steps, &view::parse_path(&parent)) {
                     let f = ui.global::<Form>();
                     f.set_step_text(SharedString::new());
+                    f.set_step_time(SharedString::new());
+                    f.set_step_clock(false);
                     f.set_selected(SharedString::new());
                     d.editing = Some((path, true));
                 }
@@ -1224,12 +1296,21 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         on_rename_step,
         |ui, s, path: SharedString| {
             with_steps(&ui, &mut s, |d| {
-                commit_step(&ui, d);
-                let path = view::parse_path(&path);
-                if let Some(step) = step_mut(&mut d.steps, &path) {
-                    ui.global::<Form>()
-                        .set_step_text(step.title.as_str().into());
-                    d.editing = Some((path, false));
+                if commit_step(&ui, d) {
+                    edit_step(&ui, d, view::parse_path(&path), false);
+                }
+            });
+        }
+    );
+    on!(
+        ui,
+        state,
+        Form,
+        on_time_step,
+        |ui, s, path: SharedString| {
+            with_steps(&ui, &mut s, |d| {
+                if commit_step(&ui, d) {
+                    edit_step(&ui, d, view::parse_path(&path), true);
                 }
             });
         }
@@ -1241,15 +1322,20 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         on_delete_step,
         |ui, s, path: SharedString| {
             with_steps(&ui, &mut s, |d| {
-                commit_step(&ui, d);
+                if !commit_step(&ui, d) {
+                    return;
+                }
                 remove_step(&mut d.steps, &view::parse_path(&path));
                 ui.global::<Form>().set_selected(SharedString::new());
             });
         }
     );
     on!(ui, state, Form, on_commit_step, |ui, s| {
-        with_steps(&ui, &mut s, |d| commit_step(&ui, d));
-        ui.invoke_focus_root();
+        let mut closed = false;
+        with_steps(&ui, &mut s, |d| closed = commit_step(&ui, d));
+        if closed {
+            ui.invoke_focus_root();
+        }
     });
     on!(ui, state, Form, on_cancel_step, |ui, s| {
         with_steps(&ui, &mut s, |d| {
@@ -1277,7 +1363,9 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
                         to -= usize::from(to > gone);
                     }
                 }
-                commit_step(&ui, d);
+                if !commit_step(&ui, d) {
+                    return;
+                }
                 if move_step(&mut d.steps, from, to, level.max(0) as usize) {
                     ui.global::<Form>().set_selected(SharedString::new());
                 }
@@ -1291,7 +1379,9 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         on_nudge_step,
         |ui, s, path: SharedString, up: bool| {
             with_steps(&ui, &mut s, |d| {
-                commit_step(&ui, d);
+                if !commit_step(&ui, d) {
+                    return;
+                }
                 if let Some(new) = swap_step(&mut d.steps, &view::parse_path(&path), up) {
                     ui.global::<Form>().set_selected(view::path_text(&new));
                 }
@@ -1580,6 +1670,7 @@ pub fn start(private: Option<PathBuf>) -> Result<(), slint::PlatformError> {
         month: view::first_of_month(today),
         week: view::monday(today),
         picked: today,
+        open: view::Open::new(),
         linger: Vec::new(),
         week_height: 400.0,
         draft: None,

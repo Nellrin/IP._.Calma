@@ -1,7 +1,7 @@
 //! Imports calendars (.ics, RFC 5545) and Calma backups (.json).
 //! The file comes from outside: everything has limits, and nothing that exists is changed.
 
-use crate::model::{Every, MAX_DEPTH, Repeat, Step, Store, Task, parse_tags};
+use crate::model::{Every, MAX_DEPTH, MAX_MINUTES, Repeat, Step, Store, Task, parse_tags};
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -521,6 +521,13 @@ fn tidy(steps: &mut Vec<Step>, level: usize) {
     }
 }
 
+fn limit_time(steps: &mut [Step]) {
+    for s in steps {
+        s.minutes = s.minutes.min(MAX_MINUTES);
+        limit_time(&mut s.steps);
+    }
+}
+
 fn counts(mut deleted: BTreeMap<i32, [u32; 5]>) -> BTreeMap<i32, [u32; 5]> {
     deleted.retain(|year, _| (1900..=2200).contains(year));
     for n in deleted.values_mut().flatten() {
@@ -564,7 +571,8 @@ pub fn copy(input: &str, here: &Store, today: NaiveDate) -> Result<Store, String
     }
     for t in &mut new.tasks {
         t.interval = t.interval.min(1000);
-        t.minutes = t.minutes.min(100_000);
+        t.minutes = t.minutes.min(MAX_MINUTES);
+        limit_time(&mut t.steps);
     }
     for color in new.tag_colors.values_mut() {
         *color &= 0xff_ffff;
@@ -607,7 +615,7 @@ pub fn json(store: &mut Store, input: &str) -> Result<Report, String> {
         t.desc = clip(&t.desc, MAX_TEXT);
         t.tags = t.tags.iter().take(10).map(|t| clip(t, 40)).collect();
         t.interval = t.interval.min(1000);
-        t.minutes = t.minutes.min(100_000);
+        t.minutes = t.minutes.min(MAX_MINUTES);
         t.skip.truncate(5000);
         t.history.truncate(5000);
         t.uid = clip(&t.uid, 300);
@@ -615,6 +623,7 @@ pub fn json(store: &mut Store, input: &str) -> Result<Report, String> {
             continue;
         }
         tidy(&mut t.steps, 0);
+        limit_time(&mut t.steps);
         add(store, t, &mut report);
     }
     Ok(report)
@@ -781,12 +790,18 @@ END:VCALENDAR\r\n";
         assert!(ics(&mut store, "hello", &o).is_err());
         assert!(json(&mut store, "[1]").is_err());
 
-        let deep = r#"{"tasks":[{"id":7,"name":"X","created":"2026-12-01",
-            "steps":[{"title":"1","steps":[{"title":"2","steps":[{"title":"3",
-            "steps":[{"title":"4"}]}]}]}]}],"tag_colors":{"a":4294967295}}"#;
+        // One level more than there is, and a time that no step can have.
+        let mut steps = String::from("[]");
+        for level in 0..=MAX_DEPTH {
+            steps = format!(r#"[{{"title":"{level}","minutes":4000000000,"steps":{steps}}}]"#);
+        }
+        let deep = &format!(
+            r#"{{"tasks":[{{"id":7,"name":"X","created":"2026-12-01","steps":{steps}}}],"tag_colors":{{"a":4294967295}}}}"#
+        );
         assert_eq!(json(&mut store, deep).unwrap().added, 1);
         assert_eq!(json(&mut store, deep).unwrap().existing, 1);
-        assert_eq!(store.tasks[0].step_paths().len(), 3);
+        assert_eq!(store.tasks[0].step_paths().len(), MAX_DEPTH);
+        assert_eq!(store.tasks[0].total(), MAX_MINUTES);
         assert_eq!(store.tag_colors["a"], 0xff_ffff);
     }
 

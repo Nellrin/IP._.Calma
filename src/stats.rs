@@ -28,15 +28,38 @@ pub struct Load {
     pub minutes: u32,
 }
 
+/// What a month can be measured by.
+pub const CREATED: usize = 0;
+pub const COMPLETED: usize = 1;
+pub const OVERDUE: usize = 2;
+
+/// Tasks, steps and their time. A step counts apart from its task, on its own day.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
-pub struct Month {
-    pub created: usize,
-    pub created_steps: usize,
-    pub done: usize,
-    pub done_steps: usize,
-    pub late: usize,
-    /// Minutes taken by what is scheduled in that month.
+pub struct Work {
+    pub tasks: usize,
+    pub steps: usize,
     pub minutes: u32,
+}
+
+impl Work {
+    pub fn add(&mut self, other: Work) {
+        self.tasks += other.tasks;
+        self.steps += other.steps;
+        self.minutes = self.minutes.saturating_add(other.minutes);
+    }
+}
+
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Month {
+    /// By `CREATED`, `COMPLETED` and `OVERDUE`.
+    pub work: [Work; 3],
+    /// The same, for each tag.
+    pub tags: [BTreeMap<String, Work>; 3],
+    /// What is scheduled in that month.
+    pub load: Load,
+    /// Completed after the deadline, and still not completed (or a repetition missed).
+    pub late: usize,
+    pub missed: usize,
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -55,8 +78,10 @@ pub struct Year {
     pub states: [usize; 5],
     /// From the one with the most tasks to the one with the fewest.
     pub tags: Vec<Tag>,
-    /// Monday to Sunday.
+    /// Monday to Sunday: what is scheduled, what was completed and what was late.
     pub weekdays: [Load; 7],
+    pub finished: [usize; 7],
+    pub delayed: [usize; 7],
     pub months: [Month; 12],
     pub routines: Vec<Routine>,
     /// The day with the most things done, and how many.
@@ -77,23 +102,6 @@ pub struct Year {
     pub timed: usize,
     pub morning: usize,
     pub evening: usize,
-}
-
-/// Minutes the task takes: the "time required" or, without one, its same-day interval.
-pub fn duration(t: &Task) -> u32 {
-    if t.minutes > 0 {
-        return t.minutes;
-    }
-    let span = match (t.repeat, t.start, t.end) {
-        (Repeat::At(at), ..) => t.until.map(|u| u - at),
-        (Repeat::Never, Some(s), Some(e)) if s.date() == e.date() => {
-            // "All day" does not mean 24 hours of work.
-            let all_day = s.time() == NaiveTime::MIN && (e.hour(), e.minute()) == (23, 59);
-            (!all_day).then(|| e - s)
-        }
-        _ => None,
-    };
-    span.map_or(0, |d| d.num_minutes().max(0) as u32)
 }
 
 /// Whole percentages that add up to 100 (largest remainder rounding).
@@ -177,6 +185,30 @@ pub fn delete(store: &mut Store, id: u64, now: NaiveDateTime) {
     }
 }
 
+fn weekday(d: NaiveDate) -> usize {
+    d.weekday().num_days_from_monday() as usize
+}
+
+impl Year {
+    /// Counts `work` on a day, for the month and for each of the tags.
+    fn count(&mut self, names: &[&str], measure: usize, day: NaiveDate, work: Work) {
+        let month = &mut self.months[day.month0() as usize];
+        month.work[measure].add(work);
+        for name in names {
+            let tag = month.tags[measure].entry((*name).to_string());
+            tag.or_default().add(work);
+        }
+    }
+
+    fn schedule(&mut self, day: NaiveDate, minutes: u32) {
+        let month = &mut self.months[day.month0() as usize].load;
+        for load in [month, &mut self.weekdays[weekday(day)]] {
+            load.tasks += 1;
+            load.minutes = load.minutes.saturating_add(minutes);
+        }
+    }
+}
+
 /// The figures for a year. `store` is already filtered; `hidden` removes the hidden tags.
 pub fn year(store: &Store, year: i32, now: NaiveDateTime, hidden: &BTreeSet<String>) -> Year {
     let today = now.date();
@@ -186,33 +218,68 @@ pub fn year(store: &Store, year: i32, now: NaiveDateTime, hidden: &BTreeSet<Stri
     else {
         return out;
     };
-    let month = |d: NaiveDate| (d.year() == year).then(|| d.month0() as usize);
+    let inside = |d: &NaiveDate| d.year() == year;
+    let one = |tasks, steps, minutes| Work {
+        tasks,
+        steps,
+        minutes,
+    };
     let mut tags: BTreeMap<&str, Tag> = BTreeMap::new();
     let mut completions: BTreeMap<NaiveDate, usize> = BTreeMap::new();
 
     for t in &store.tasks {
-        let minutes = duration(t);
+        let minutes = t.total();
+        let untagged = t.tags.is_empty().then_some(NO_TAG);
+        let names: Vec<&str> = t
+            .tags
+            .iter()
+            .map(String::as_str)
+            .chain(untagged)
+            .filter(|n| !hidden.contains(*n))
+            .collect();
         let mut steps = 0;
         walk_steps(&t.steps, &mut |s| {
             steps += 1;
-            if let Some(m) = s.created.or(t.created).and_then(month) {
-                out.months[m].created_steps += 1;
+            if let Some(d) = s.created.or(t.created).filter(inside) {
+                out.count(&names, CREATED, d, one(0, 1, 0));
             }
-            if let Some(d) = s.done
-                && let Some(m) = month(d)
-            {
-                out.months[m].done_steps += 1;
+            if let Some(d) = s.done.filter(inside) {
+                out.count(&names, COMPLETED, d, one(0, 1, 0));
                 *completions.entry(d).or_default() += 1;
             }
         });
-        if let Some(m) = t.created.and_then(month) {
-            out.months[m].created += 1;
+        if let Some(d) = t.created.filter(inside) {
+            out.count(&names, CREATED, d, one(1, 0, 0));
         }
+        // Time goes to the month in which each step was created or completed. For a
+        // repeating task, a day in the history already has the whole task.
+        // shortcut: a step keeps only its last completion, so a repetition left halfway
+        // loses its time at the next one; keep a history per step if that matters.
+        t.spread(
+            &|s| s.and_then(|s| s.created).or(t.created),
+            &mut |d, minutes| {
+                if inside(&d) {
+                    out.count(&names, CREATED, d, one(0, 0, minutes));
+                }
+            },
+        );
+        t.spread(
+            &|s| match s {
+                Some(s) => s.done.filter(|d| !t.history.contains(d)),
+                None if t.repeats() => None,
+                None => t.done,
+            },
+            &mut |d, minutes| {
+                if inside(&d) {
+                    out.count(&names, COMPLETED, d, one(0, 0, minutes));
+                }
+            },
+        );
 
         // Which ring state it has, and the time spent and remaining. `None`: not in this year.
         let (state, spent, left) = if t.repeats() {
-            for &d in t.history.iter().filter(|d| d.year() == year) {
-                out.months[d.month0() as usize].done += 1;
+            for &d in t.history.iter().filter(|d| inside(d)) {
+                out.count(&names, COMPLETED, d, one(1, 0, minutes));
                 *completions.entry(d).or_default() += 1;
             }
             let from = t.series_start().map_or(first, |s| s.max(first));
@@ -227,13 +294,9 @@ pub fn year(store: &Store, year: i32, now: NaiveDateTime, hidden: &BTreeSet<Stri
                 continue;
             }
             for d in from.iter_days().take_while(|d| *d <= to) {
-                if !t.scheduled(d) {
-                    continue;
+                if t.scheduled(d) {
+                    out.schedule(d, minutes);
                 }
-                out.months[d.month0() as usize].minutes += minutes;
-                let day = &mut out.weekdays[d.weekday().num_days_from_monday() as usize];
-                day.tasks += 1;
-                day.minutes += minutes;
             }
 
             // Completions always count; misses only since history began.
@@ -255,11 +318,13 @@ pub fn year(store: &Store, year: i32, now: NaiveDateTime, hidden: &BTreeSet<Stri
                     run = 0;
                     if d >= tracked {
                         routine.missed += 1;
-                        out.months[d.month0() as usize].late += 1;
+                        out.count(&names, OVERDUE, d, one(1, 0, minutes));
+                        out.months[d.month0() as usize].missed += 1;
+                        out.delayed[weekday(d)] += 1;
                     }
                 }
             }
-            routine.spent = routine.done as u32 * minutes;
+            routine.spent = minutes.saturating_mul(routine.done as u32);
             let done_today = past.iter().any(|&(d, hit)| hit && d == today);
             let remaining = from
                 .max(today)
@@ -278,32 +343,43 @@ pub fn year(store: &Store, year: i32, now: NaiveDateTime, hidden: &BTreeSet<Stri
             }
             match t.cancelled {
                 Some(_) => (CANCELLED, spent, 0),
-                None => (ROUTINE, spent, remaining * minutes),
+                None => (ROUTINE, spent, minutes.saturating_mul(remaining)),
             }
         } else {
             let deadline = t.end.or(t.start);
             let day = deadline.map(|d| d.date()).or(t.done).or(t.created);
-            if let Some(done) = t.done
-                && month(done).is_some()
-            {
-                out.months[done.month0() as usize].done += 1;
+            if let Some(done) = t.done.filter(inside) {
+                out.count(&names, COMPLETED, done, one(1, 0, 0));
                 *completions.entry(done).or_default() += 1;
             }
-            let Some(day) = day.filter(|d| d.year() == year) else {
+            let Some(day) = day.filter(inside) else {
                 continue;
             };
-            let m = day.month0() as usize;
             let delay = deadline
                 .zip(t.done)
                 .map(|(d, done)| (done - d.date()).num_days());
             let overdue = t.done.is_none() && deadline.is_some_and(|d| d < now);
+            let finished_late = delay.is_some_and(|d| d > 0);
             if t.cancelled.is_none() {
-                out.months[m].minutes += minutes;
-                out.months[m].late += usize::from(overdue || delay.is_some_and(|d| d > 0));
                 if deadline.is_some() {
-                    let load = &mut out.weekdays[day.weekday().num_days_from_monday() as usize];
-                    load.tasks += 1;
-                    load.minutes += minutes;
+                    out.schedule(day, minutes);
+                }
+                if overdue || finished_late {
+                    // Only what was not ready by the deadline is late.
+                    let in_time = |done: Option<NaiveDate>| done.filter(|d| *d <= day);
+                    let ready =
+                        t.spread(&|s| in_time(s.map_or(t.done, |s| s.done)), &mut |_, _| {});
+                    let open = |p: &[usize]| in_time(t.step(p).and_then(|s| s.done)).is_none();
+                    let pending = t
+                        .step_paths()
+                        .iter()
+                        .filter(|p| (1..=p.len()).all(|n| open(&p[..n])))
+                        .count();
+                    out.count(&names, OVERDUE, day, one(1, pending, minutes - ready));
+                    let month = &mut out.months[day.month0() as usize];
+                    month.late += usize::from(finished_late);
+                    month.missed += usize::from(overdue);
+                    out.delayed[weekday(day)] += 1;
                 }
                 if let Some(time) = t.start.or(t.end).map(|d| d.time())
                     && time != NaiveTime::MIN
@@ -313,8 +389,9 @@ pub fn year(store: &Store, year: i32, now: NaiveDateTime, hidden: &BTreeSet<Stri
                     out.evening += usize::from(time.hour() >= 18);
                 }
             }
+            let (_, left) = t.time(&[], today);
             if t.cancelled.is_some() {
-                (CANCELLED, 0, 0)
+                (CANCELLED, minutes - left, 0)
             } else if t.done.is_some() {
                 match delay {
                     Some(d) if d > 0 => {
@@ -331,32 +408,32 @@ pub fn year(store: &Store, year: i32, now: NaiveDateTime, hidden: &BTreeSet<Stri
                         keep_max(&mut out.oldest, &t.name, waiting);
                     }
                 }
-                (if overdue { LATE } else { PENDING }, 0, minutes)
+                let state = if overdue { LATE } else { PENDING };
+                (state, minutes - left, left)
             }
         };
         out.states[state] += 1;
-        out.spent += spent;
         if steps > 1 {
             keep_max(&mut out.pickiest, &t.name, steps);
         }
-        let untagged = t.tags.is_empty().then_some(NO_TAG);
-        for name in t.tags.iter().map(String::as_str).chain(untagged) {
-            if hidden.contains(name) {
-                continue;
-            }
+        for name in names {
             let tag = tags.entry(name).or_insert_with(|| Tag {
                 name: name.to_string(),
                 ..Tag::default()
             });
             tag.tasks += 1;
-            tag.spent += spent;
-            tag.left += left;
+            tag.spent = tag.spent.saturating_add(spent);
+            tag.left = tag.left.saturating_add(left);
         }
     }
 
+    out.spent = out
+        .months
+        .iter()
+        .fold(0, |sum, m| sum.saturating_add(m.work[COMPLETED].minutes));
     out.tags = tags.into_values().collect();
     out.tags
-        .sort_by_key(|t| std::cmp::Reverse((t.tasks, t.spent + t.left)));
+        .sort_by_key(|t| std::cmp::Reverse((t.tasks, t.spent.saturating_add(t.left))));
     let mut run = 0;
     let mut previous = None::<NaiveDate>;
     for (&day, &n) in &completions {
@@ -366,6 +443,7 @@ pub fn year(store: &Store, year: i32, now: NaiveDateTime, hidden: &BTreeSet<Stri
         };
         previous = Some(day);
         out.streak = out.streak.max(run);
+        out.finished[weekday(day)] += n;
         if out.best_day.is_none_or(|(_, best)| n > best) {
             out.best_day = Some((day, n));
         }
@@ -437,20 +515,32 @@ mod tests {
         assert_eq!(y.pickiest, Some(("with steps".into(), 2)));
         // 1, 2 and 3 December have things done.
         assert_eq!(y.streak, 3);
+        let work = |tasks, steps, minutes| Work {
+            tasks,
+            steps,
+            minutes,
+        };
+        let december = &y.months[11];
         assert_eq!(
-            y.months[11],
-            Month {
-                created: 0,
-                created_steps: 1,
-                done: 2,
-                done_steps: 1,
-                late: 1,
-                minutes: 180,
-            }
+            december.work,
+            [work(0, 1, 0), work(2, 1, 120), work(1, 0, 60)]
         );
+        assert_eq!(december.tags[COMPLETED]["Home"], december.work[COMPLETED]);
+        let load = Load {
+            tasks: 3,
+            minutes: 180,
+        };
+        assert_eq!(
+            (december.load, december.late, december.missed),
+            (load, 1, 0)
+        );
+        assert_eq!((y.months[10].late, y.months[10].missed), (0, 1));
         // The old step (without a date) counts in the month the task was created.
-        assert_eq!(y.months[10].created_steps, 1);
-        assert_eq!(y.months[10].created, 6);
+        assert_eq!(y.months[10].work[CREATED], work(6, 1, 360));
+        // Tuesday 1, Wednesday 2 and Thursday 3; the deadlines missed were on a Tuesday
+        // and a Friday.
+        assert_eq!(y.finished, [0, 1, 1, 1, 0, 0, 0]);
+        assert_eq!(y.delayed, [0, 1, 0, 0, 1, 0, 0]);
         assert_eq!(
             y.tags,
             [Tag {
@@ -466,6 +556,54 @@ mod tests {
                 .tags
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn each_step_counts_its_time_in_its_own_month() {
+        let step = |minutes, done| Step {
+            minutes,
+            done,
+            ..Step::default()
+        };
+        // 10 h due on 10 December, with 3h40 done in November and 1 h after the deadline.
+        let mut task = Task {
+            minutes: 600,
+            created: Some(d(10, 5)),
+            steps: vec![
+                step(220, Some(d(11, 20))),
+                step(60, Some(d(12, 15))),
+                step(30, None),
+            ],
+            ..one_off("exam", at(12, 10, 9), None)
+        };
+        let now = at(12, 23, 12).unwrap();
+        let figures = |task: &Task| {
+            let store = Store {
+                tasks: vec![task.clone()],
+                ..Store::default()
+            };
+            year(&store, 2026, now, &BTreeSet::new())
+        };
+        let y = figures(&task);
+        let minutes =
+            |y: &Year, measure: usize| y.months.each_ref().map(|m| m.work[measure].minutes);
+        assert_eq!(minutes(&y, CREATED)[9], 600);
+        assert_eq!(minutes(&y, COMPLETED)[10..], [220, 60]);
+        // Late: everything that was not ready on 10 December.
+        assert_eq!(minutes(&y, OVERDUE)[10..], [0, 380]);
+        assert_eq!(y.months[11].work[OVERDUE].steps, 2);
+        assert_eq!((y.tags[0].spent, y.tags[0].left, y.spent), (280, 320, 280));
+
+        // Unticking takes the hours back out of that month; ticking again adds them to
+        // the month in which it is ticked.
+        task.set_done(&[0], false, now.date());
+        assert_eq!(minutes(&figures(&task), COMPLETED)[10..], [0, 60]);
+        task.set_done(&[0], true, now.date());
+        assert_eq!(minutes(&figures(&task), COMPLETED)[10..], [0, 280]);
+        // Completing the task adds only what its steps had not counted.
+        task.set_done(&[], true, now.date());
+        assert_eq!(minutes(&figures(&task), COMPLETED)[10..], [0, 600]);
+        assert_eq!(figures(&task).spent, 600);
     }
 
     #[test]
@@ -533,20 +671,14 @@ mod tests {
         assert_eq!(y.weekdays.iter().map(|w| w.tasks).sum::<usize>(), 31 + 4);
         // Remaining: from the 24th to the 31st (the 23rd is already done).
         assert_eq!(y.tags[0].left, 8 * 30);
+        // Five times half an hour; nothing beside it in the months.
+        assert_eq!((y.months[11].work[COMPLETED].minutes, y.spent), (150, 150));
+        assert_eq!(y.months[11].missed, 4);
     }
 
     #[test]
-    fn percentages_add_up_and_duration_ignores_all_day() {
+    fn percentages_add_up() {
         assert_eq!(percents(&[1, 1, 1]), [34, 33, 33]);
         assert_eq!(percents(&[0, 0]), [0, 0]);
-        let mut t = Task {
-            start: at(12, 1, 9),
-            end: at(12, 1, 11),
-            ..Task::default()
-        };
-        assert_eq!(duration(&t), 120);
-        t.start = d(12, 1).and_hms_opt(0, 0, 0);
-        t.end = d(12, 1).and_hms_opt(23, 59, 0);
-        assert_eq!(duration(&t), 0);
     }
 }

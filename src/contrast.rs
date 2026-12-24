@@ -99,6 +99,13 @@ fn every_theme_is_readable() {
                 check(what, token(fg)[theme], token(bg)[theme], 4.5);
             }
         }
+        // Overdue and completed tasks are only ever written on the lists.
+        for fg in ["late", "faded"] {
+            for bg in ["bg", "band"] {
+                let what = format!("{name} {fg}/{bg}");
+                check(what, token(fg)[theme], token(bg)[theme], 4.5);
+            }
+        }
         let accent = token("accent")[theme];
         check(
             format!("{name} focused button"),

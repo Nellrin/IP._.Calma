@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.7.0
+
+- Tasks start folded, and every step with sub-steps has its own arrow. The arrow and the count sit beside the name.
+- A completed step stays in its place until the whole task is completed. In the Completed tab, tasks are folded and unfold to show every step.
+- Steps can have five levels of sub-steps (previously two) and a time of their own. Completing a step takes its time off the task, and the times line up on the right of the list.
+- The list is larger and grows with the window, small text is bolder, overdue tasks are red, and the timeline reaches the bottom of the window.
+- In the editor, the steps extend to the edge of "Save", with "Cancel task" and "Delete task" beside it. Every text box scrolls. The button that leaves the editor is now called "Close".
+- Fifteen tag colours (previously six), and a map to choose any other.
+- A Today tab. The week and today show the whole day, from 00h00 to 23h59.
+- The arrows are beside the month, the week or the year. On phones, a sideways swipe changes tab.
+- Wrapped: "Month by month" takes the whole width, with a column of hours and the tags of the chosen month. "Hours" is now "Time spent" and counts what was completed in each month; it used to count what was scheduled. The fun facts are at the bottom, with six new rankings.
+- New field: `minutes` in each step. An earlier version of Calma discards it on saving, and importing into one also removes the steps below the third level. The `collapsed` field of a task is no longer used.
+
 ## 2.6.0
 
 - Six home screen widgets on Android, written in Kotlin: tasks by tag, a to-do list that can be ticked, the next 7 days, the month, the tasks left today, and a figure from Wrapped.

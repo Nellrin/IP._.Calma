@@ -1,4 +1,4 @@
-// Forest: six greens for both themes, and one warm tone reserved for overdue items.
+// Forest: six greens for both themes, a warm tone for warnings and a red for overdue tasks.
 // A new colour has to come from this list (a test reads the contrast from here).
 // The exception is the Wrapped chart greens further down.
 import "../assets/Fredoka-Bold.ttf";
@@ -6,15 +6,19 @@ import "../assets/Fredoka-Bold.ttf";
 export global Theme {
     // 0 = dark, 1 = light. The window animates it, so the theme change is smooth.
     in-out property <float> light;
+    // How much larger the lists are drawn on a large window (see `MainWindow`).
+    in-out property <float> scale: 1;
 
-    property <color> forest: #1c2e22;   // dark background; in light mode, text and buttons
+    out property <color> forest: #1c2e22;   // dark background; in light mode, text and buttons
     property <color> pine: #2d4534;
     property <color> leaf: #42634b;
     property <color> sage: #7fb285;      // buttons in dark mode
     property <color> mist: #cfe0c9;      // light background
-    property <color> dew: #e3f0e3;    // text in dark mode
+    out property <color> dew: #e3f0e3;    // text in dark mode
     property <color> clay-light: #ffd0bd;
     property <color> clay: #7a2a0f;
+    property <color> coral: #ff8a80;
+    property <color> crimson: #a10d0d;
 
     // Each colour: pick(dark, light).
     pure function pick(dim: color, bright: color) -> color {
@@ -32,7 +36,8 @@ export global Theme {
     out property <color> accent: root.pick(root.sage, root.forest);    // buttons
     out property <color> on-accent: root.pick(root.forest, root.dew);
     out property <color> warn: root.pick(root.clay-light, root.clay);
-    out property <color> faded: root.pick(root.dew.with-alpha(0.5), root.forest.with-alpha(0.6));
+    out property <color> late: root.pick(root.coral, root.crimson);
+    out property <color> faded: root.pick(root.dew.with-alpha(0.62), root.forest.with-alpha(0.78));
     out property <color> scrim: root.pick(root.forest.with-alpha(0.7), root.forest.with-alpha(0.45));
     out property <string> title-font: "Fredoka";
 
@@ -97,6 +102,8 @@ export global Icons {
     out property <string> up: "M 5 15 L 12 8 L 19 15";
     out property <string> check: "M 4 12.5 L 9.5 18 L 20 6.5";
     out property <string> trash: "M 4 7 L 20 7 M 9 7 L 9 4 L 15 4 L 15 7 M 6 7 L 7 20 L 17 20 L 18 7 M 10 11 L 10 16 M 14 11 L 14 16";
+    out property <string> forbid: "M 12 3 A 9 9 0 1 1 11.99 3 Z M 5.7 5.7 L 18.3 18.3";
+    out property <string> resume: "M 8 5 L 19 12 L 8 19 Z";
     out property <string> pencil: "M 4 20 L 5 15 L 16 4 L 20 8 L 9 19 Z M 14 6 L 18 10";
     out property <string> add-child: "M 5 4 L 5 14 L 11 14 M 16 10 L 16 18 M 12 14 L 20 14";
     out property <string> calendar: "M 4 6 L 20 6 L 20 20 L 4 20 Z M 4 10 L 20 10 M 8 3 L 8 7 M 16 3 L 16 7";

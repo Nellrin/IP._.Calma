@@ -1,6 +1,7 @@
 // Creating and editing a task, including its tree of steps.
 import { Theme, Title, Label, Icon, Icons } from "theme.slint";
-import { Button, Segmented, Field } from "widgets.slint";
+import { Button, Segmented, Field, Writing } from "widgets.slint";
+import { ColourMap } from "pickers.slint";
 import { Form, Picker, StepRow } from "data.slint";
 
 // The three buttons to the left of each step (and the arrows on the right).
@@ -51,10 +52,56 @@ component Tool inherits Rectangle {
     }
 }
 
+// The box around the text of a step.
+component StepBox inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <string> text <=> writing.text;
+    in property <bool> first;              // has the keyboard on opening
+
+    border-radius: 8px;
+    border-width: writing.has-focus ? 2px : 1px;
+    border-color: writing.has-focus ? Theme.accent : Theme.border;
+    background: Theme.surface;
+    // Only passes Escape on: the keyboard goes straight to the text.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                Form.cancel-step();
+                return accept;
+            }
+            reject
+        }
+        writing := Writing {
+            x: 8px;
+            y: 2px;
+            width: parent.width - 16px;
+            height: parent.height - 4px;
+            label: root.label;
+            hint: root.hint;
+            accepted => {
+                Form.commit-step();
+            }
+            init => {
+                if (root.first) {
+                    self.take-focus();
+                    self.select-all();
+                }
+            }
+        }
+    }
+}
+
 component StepList inherits Rectangle {
-    property <length> line: 42px;
-    property <length> gutter: 104px;
-    property <length> indent: 22px;
+    // With a mouse, the buttons appear in a margin on the left; on a narrow screen there
+    // is no margin and they take the place of the end of the name.
+    in property <bool> narrow;
+    property <length> line: 44px;
+    property <length> gutter: narrow ? 0px : 104px;
+    property <length> indent: narrow ? 14px : 24px;
+    property <length> hours: 84px;
     // Drag in progress: the grabbed row, where it would land and at which level.
     property <int> from: -1;
     property <int> to;
@@ -64,9 +111,12 @@ component StepList inherits Rectangle {
 
     for step[i] in Form.steps: entry := Rectangle {
         property <bool> chosen: Form.selected == step.path;
-        property <bool> tools: !step.editing && root.from < 0 && (hover.has-hover || chosen);
-        property <length> dot: step.level == 1 ? 14px : step.level == 2 ? 11px : 9px;
+        property <bool> tools: !step.editing && root.from < 0 && (chosen || (hover.has-hover && !root.narrow));
+        property <bool> timed: !step.editing && !(root.narrow && tools);
+        property <length> dot: step.level == 1 ? 15px : step.level == 2 ? 13px : step.level == 3 ? 11px : 9px;
         property <length> lead: root.gutter + (step.level - 1) * root.indent;
+        property <length> tools-x: root.narrow ? self.width - 170px : 0px;
+        property <length> end: root.narrow && tools ? tools-x : self.width - root.hours - (tools && chosen ? 72px : 4px);
         y: i * root.line;
         width: root.width;
         height: root.line;
@@ -117,7 +167,7 @@ component StepList inherits Rectangle {
                 if (self.pressed && !step.editing && (root.from >= 0 || abs(self.mouse-y - self.pressed-y) > 6px)) {
                     root.from = i;
                     root.to = clamp(round((i * root.line + self.mouse-y) / root.line), 0, Form.steps.length);
-                    root.level = clamp(floor((self.mouse-x - root.gutter) / root.indent), 0, 2);
+                    root.level = clamp(floor((self.mouse-x - root.gutter) / root.indent), 0, 5);
                 }
             }
             pointer-event(event) => {
@@ -130,8 +180,8 @@ component StepList inherits Rectangle {
             }
 
             if entry.tools: Tool {
-                x: 0;
-                y: 2px;
+                x: entry.tools-x;
+                y: 3px;
                 icon: Icons.trash;
                 tint: Theme.warn;
                 label: "Delete step " + step.title;
@@ -141,18 +191,18 @@ component StepList inherits Rectangle {
             }
 
             if entry.tools: Tool {
-                x: 34px;
-                y: 2px;
+                x: entry.tools-x + 34px;
+                y: 3px;
                 icon: Icons.pencil;
-                label: "Rename " + step.title;
+                label: "Edit the name and time of " + step.title;
                 clicked => {
                     Form.rename-step(step.path);
                 }
             }
 
-            if entry.tools && step.level < 3: Tool {
-                x: 68px;
-                y: 2px;
+            if entry.tools && step.level < 6: Tool {
+                x: entry.tools-x + 68px;
+                y: 3px;
                 icon: Icons.add-child;
                 label: "Add a sub-step to " + step.title;
                 clicked => {
@@ -161,8 +211,8 @@ component StepList inherits Rectangle {
             }
 
             if entry.tools && entry.chosen: Tool {
-                x: entry.width - 68px;
-                y: 2px;
+                x: entry.width - 68px - (root.narrow ? 0px : root.hours);
+                y: 3px;
                 icon: Icons.up;
                 label: "Move up " + step.title;
                 clicked => {
@@ -171,18 +221,51 @@ component StepList inherits Rectangle {
             }
 
             if entry.tools && entry.chosen: Tool {
-                x: entry.width - 34px;
-                y: 2px;
+                x: entry.width - 34px - (root.narrow ? 0px : root.hours);
+                y: 3px;
                 icon: Icons.down;
                 label: "Move down " + step.title;
                 clicked => {
                     Form.nudge-step(step.path, false);
                 }
             }
+
+            // The time, always in the same column; pressing it edits it.
+            if entry.timed && (step.hours != "" || entry.tools): Rectangle {
+                x: entry.width - root.hours;
+                y: 3px;
+                width: root.hours;
+                height: 38px;
+                border-radius: 8px;
+                background: clock.has-hover ? Theme.surface2 : transparent;
+                accessible-role: button;
+                accessible-label: "Time required by " + step.title + (step.hours == "" ? "" : ": " + step.hours);
+                accessible-action-default => {
+                    Form.time-step(step.path);
+                }
+                Text {
+                    x: 4px;
+                    width: parent.width - 12px;
+                    height: parent.height;
+                    text: step.hours == "" ? "+ time" : step.hours;
+                    color: step.hours == "" ? Theme.muted : Theme.text;
+                    font-size: 15px;
+                    font-weight: step.hours == "" ? 400 : 700;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                clock := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Form.time-step(step.path);
+                    }
+                }
+            }
         }
 
         Rectangle {
-            x: entry.lead + 7px - self.width / 2;
+            x: entry.lead + 8px - self.width / 2;
             y: (parent.height - self.height) / 2;
             width: entry.dot;
             height: self.width;
@@ -193,58 +276,41 @@ component StepList inherits Rectangle {
         }
 
         if !step.editing: Text {
-            x: entry.lead + 22px;
-            width: max(0px, parent.width - self.x - (entry.chosen ? 72px : 4px));
-            height: parent.height;
+            // Two lines at most. Centring by hand keeps the first ones, not the middle ones.
+            x: entry.lead + 24px;
+            y: max(2px, (parent.height - self.preferred-height) / 2);
+            width: max(0px, entry.end - self.x);
+            height: min(self.preferred-height, parent.height - 4px);
             text: step.title;
-            color: step.done ? Theme.muted : Theme.text;
-            font-size: 14px;
-            font-weight: step.level == 1 ? 700 : 400;
-            vertical-alignment: center;
+            color: step.done ? Theme.faded : Theme.text;
+            font-size: step.level == 1 ? 16px : 15px;
+            font-weight: step.level <= 3 ? 700 : 400;
+            vertical-alignment: top;
             wrap: word-wrap;
             overflow: elide;
         }
 
-        if step.editing: FocusScope {
+        if step.editing: StepBox {
             x: entry.lead + 20px;
             y: 3px;
-            width: max(60px, parent.width - self.x);
+            width: max(60px, parent.width - self.x - root.hours - 6px);
             height: parent.height - 6px;
-            key-pressed(event) => {
-                if (event.text == Key.Escape) {
-                    Form.cancel-step();
-                    return accept;
-                }
-                reject
-            }
-            Rectangle {
-                border-radius: 8px;
-                border-width: 2px;
-                border-color: Theme.accent;
-                background: Theme.surface;
-                clip: true;
-                input := TextInput {
-                    x: 8px;
-                    width: parent.width - 16px;
-                    text <=> Form.step-text;
-                    color: Theme.text;
-                    font-size: 14px;
-                    single-line: true;
-                    vertical-alignment: center;
-                    selection-background-color: Theme.accent;
-                    selection-foreground-color: Theme.on-accent;
-                    accessible-label: "Step name";
-                    accepted => {
-                        Form.commit-step();
-                    }
-                    init => {
-                        self.focus();
-                        self.select-all();
-                    }
-                }
-            }
+            label: "Step name";
+            hint: "Name of the step";
+            text <=> Form.step-text;
+            first: !Form.step-clock;
         }
 
+        if step.editing: StepBox {
+            x: parent.width - root.hours;
+            y: 3px;
+            width: root.hours;
+            height: parent.height - 6px;
+            label: "Time required by the step";
+            hint: "3h40";
+            text <=> Form.step-time;
+            first: Form.step-clock;
+        }
     }
 
     if from >= 0: Rectangle {
@@ -307,8 +373,17 @@ component Moment inherits VerticalLayout {
 
 export component Editor inherits Rectangle {
     in property <bool> narrow;
-    property <length> column-width: min(self.width - 24px, 960px);
-    property <bool> two: column-width >= 760px;
+    // Both columns share the margins of the bar: the steps end where "Save" ends.
+    property <length> margin: narrow ? 12px : 16px;
+    property <length> column-width: self.width - 2 * margin;
+    property <bool> two: column-width >= 720px;
+    property <length> gap: 32px;
+    property <length> form-width: two ? clamp(column-width * 0.34, 330px, 460px) : column-width;
+    // The colour of the chosen tag, and whether the map of colours is open.
+    property <color> chosen: Form.tag < Form.chips.length ? Form.chips[Form.tag].color : transparent;
+    property <bool> map;
+    // Room for the names of the buttons, beside the title.
+    property <bool> roomy: self.width >= 640px;
 
     public function focus-name() {
         name.take-focus();
@@ -322,9 +397,12 @@ export component Editor inherits Rectangle {
         y: 0;
         height: 56px;
         padding: 8px;
+        padding-left: root.margin;
+        padding-right: root.margin;
         spacing: 8px;
+        // Not "Cancel": that is what the button beside "Save" does to the task.
         Button {
-            text: "Cancel";
+            text: "Close";
             clicked => {
                 Form.cancel();
             }
@@ -336,6 +414,26 @@ export component Editor inherits Rectangle {
             horizontal-stretch: 1;
             horizontal-alignment: center;
             overflow: elide;
+        }
+
+        // Unlike deleting, it stays in the history and the statistics.
+        if Form.existing: Button {
+            text: root.roomy ? self.label : "";
+            icon: Form.cancelled ? Icons.resume : Icons.forbid;
+            label: Form.cancelled ? "Resume task" : "Cancel task";
+            clicked => {
+                Form.toggle-cancelled();
+            }
+        }
+
+        if Form.existing: Button {
+            text: root.roomy ? self.label : "";
+            icon: Icons.trash;
+            label: "Delete task";
+            danger: true;
+            clicked => {
+                Form.remove();
+            }
         }
 
         Button {
@@ -368,7 +466,7 @@ export component Editor inherits Rectangle {
 
         // Wide enough for two columns; otherwise the steps move below.
         page := Rectangle {
-            x: (flick.width - root.column-width) / 2;
+            x: root.margin;
             y: 4px;
             width: root.column-width;
             height: root.two ? max(left.preferred-height, right.preferred-height) : left.preferred-height + right.preferred-height + 20px;
@@ -376,7 +474,7 @@ export component Editor inherits Rectangle {
             left := VerticalLayout {
                 x: 0;
                 y: 0;
-                width: root.two ? (page.width - 28px) / 2 : page.width;
+                width: root.form-width;
                 height: self.preferred-height;
                 spacing: 10px;
 
@@ -423,23 +521,25 @@ export component Editor inherits Rectangle {
                             y: parent.height - 4px;
                             width: parent.width - 12px;
                             height: 3px;
-                            background: Theme.tag(chip.color);
+                            // On the chosen button, which has the opposite tone, the colour as it is.
+                            background: Form.tag == i ? chip.color : Theme.tag(chip.color);
                         }
                     }
                 }
 
                 if Form.chips.length > 0: swatches := Rectangle {
-                    // Six colours on a single row.
-                    property <int> per-row: 6;
-                    height: ceil(Form.palette.length / per-row) * 34px;
+                    // The last circle opens the map with every other colour.
+                    property <int> per-row: 8;
+                    property <length> pitch: min(40px, self.width / per-row);
+                    height: ceil((Form.palette.length + 1) / per-row) * 40px;
                     for tint[i] in Form.palette: Rectangle {
-                        x: mod(i, swatches.per-row) * 34px;
-                        y: floor(i / swatches.per-row) * 34px;
-                        width: 30px;
-                        height: 30px;
-                        border-radius: 15px;
+                        x: mod(i, swatches.per-row) * swatches.pitch;
+                        y: floor(i / swatches.per-row) * 40px + 2px;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: 17px;
                         background: Theme.tag(tint);
-                        border-width: Form.tag < Form.chips.length && Form.chips[Form.tag].color == tint ? 3px : 0px;
+                        border-width: root.chosen == tint ? 3px : 0px;
                         border-color: Theme.text;
                         accessible-role: button;
                         accessible-label: "Colour " + (i + 1);
@@ -453,10 +553,34 @@ export component Editor inherits Rectangle {
                             }
                         }
                     }
+
+                    Button {
+                        x: mod(Form.palette.length, swatches.per-row) * swatches.pitch;
+                        y: floor(Form.palette.length / swatches.per-row) * 40px + 2px;
+                        width: 34px;
+                        height: 34px;
+                        min-width: 34px;
+                        min-height: 34px;
+                        pad: 8px;
+                        border-radius: 17px;
+                        icon: root.map ? Icons.up : Icons.plus;
+                        label: root.map ? "Close the colour map" : "Choose any colour on a map";
+                        selected: root.map;
+                        clicked => {
+                            root.map = !root.map;
+                        }
+                    }
+                }
+
+                if Form.chips.length > 0 && root.map: ColourMap {
+                    chosen: root.chosen;
+                    picked(tint) => {
+                        Form.pick-color(tint);
+                    }
                 }
 
                 if Form.chips.length > 0: Field {
-                    label: "Other colour (#RRGGBB)";
+                    label: "RGB hex";
                     hint: "#7fb285";
                     text <=> Form.hex;
                     accepted => {
@@ -530,7 +654,7 @@ export component Editor inherits Rectangle {
             right := VerticalLayout {
                 x: root.two ? page.width - self.width : 0px;
                 y: root.two ? 0px : left.preferred-height + 20px;
-                width: root.two ? (page.width - 28px) / 2 : page.width;
+                width: root.two ? page.width - root.form-width - root.gap : page.width;
                 height: self.preferred-height;
                 spacing: 8px;
                 alignment: start;
@@ -540,11 +664,13 @@ export component Editor inherits Rectangle {
                     font-size: 17px;
                 }
 
-                if Form.steps.length > 0: StepList { }
+                if Form.steps.length > 0: StepList {
+                    narrow: !root.two;
+                }
 
                 HorizontalLayout {
                     alignment: start;
-                    padding-left: Form.steps.length > 0 ? 104px : 0px;
+                    padding-left: Form.steps.length > 0 && root.two ? 104px : 0px;
                     spacing: 8px;
                     // The square "+" button below the last step.
                     Rectangle {
@@ -590,26 +716,9 @@ export component Editor inherits Rectangle {
                     }
                 }
 
-                if Form.existing: HorizontalLayout {
-                    padding-top: 24px;
-                    spacing: 8px;
-                    alignment: space-between;
-                    // Unlike deleting, it stays in the history and the statistics.
-                    Button {
-                        text: Form.cancelled ? "Resume task" : "Cancel task";
-                        clicked => {
-                            Form.toggle-cancelled();
-                        }
-                    }
-
-                    Button {
-                        text: "Delete task";
-                        icon: Icons.trash;
-                        danger: true;
-                        clicked => {
-                            Form.remove();
-                        }
-                    }
+                if Form.steps-note != "": Label {
+                    text: Form.steps-note;
+                    wrap: word-wrap;
                 }
             }
         }

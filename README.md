@@ -8,7 +8,7 @@ Calma is a task list with a calendar and a yearly summary called Wrapped, drawn 
 |---|---|
 | ![The week view](docs/week.png) | ![Statistics for the year](docs/wrapped.png) |
 
-![Calma on a phone screen: tasks, month and Wrapped](docs/phone.png)
+![Calma on a phone screen: tasks, today and Wrapped](docs/phone.png)
 
 The code is licensed under [Apache-2.0](LICENSE). To continue the work, start with [Development](#development). The ideas that remain to be built are listed under [Future implementations](#future-implementations).
 
@@ -31,9 +31,9 @@ The code is licensed under [Apache-2.0](LICENSE). To continue the work, start wi
 ## Features
 
 - Tasks with a name, a description, coloured tags, the time required, a start and an end.
-- Steps, sub-steps and sub-sub-steps, which can be reordered by dragging.
+- Steps with up to five levels of sub-steps, which fold, can be reordered by dragging and can each have a time.
 - Daily, weekly, monthly or yearly repetition, with or without a set time.
-- A timeline list ordered by deadline or by tag, and month and week calendars.
+- A timeline list ordered by deadline or by tag, and calendars for the month, the week and today.
 - A tag filter, light and dark themes, and layouts for computers and phones.
 - Six [home screen widgets](#widgets) on Android, one of which ticks tasks.
 - A Wrapped tab with the statistics of the year.
@@ -84,7 +84,17 @@ On Windows you need the Visual Studio Build Tools with the "Desktop development 
 
 Tasks are ordered by the nearest deadline, or by tag. Tapping the circle completes a task and tapping its name opens it. On the timeline, each group has a mark; in deadline order, the background also alternates from one day or period to the next. Steps branch off the line, with one branch per level.
 
-The square `+` button adds a step. Pointing at a step with the mouse shows buttons to delete it, rename it or add a sub-step (up to three levels). Drag a step to reorder it, or drag it sideways to change its level. On a phone, tap a step to see the buttons, or press and hold it to drag.
+Every task starts folded. The arrow beside its name, with the number of steps done, unfolds it, and a step that has sub-steps has an arrow of its own. A completed step stays in its place, faded, until the whole task is completed; the task then moves to the Completed tab, where it is folded again. The app does not remember what was unfolded once it is closed.
+
+The square `+` button adds a step. Pointing at a step with the mouse shows buttons to delete it, edit it or add a sub-step (up to five levels below a step). Drag a step to reorder it, or drag it sideways to change its level. On a phone, tap a step to see the buttons, or press and hold it to drag.
+
+### Time
+
+A task and each of its steps can have a time required, such as `45min`, `2h` or `3h40`. The list shows it on the right. As steps are completed, their time comes off the steps above them and off the task, which then shows what is left and out of how much ("19h30 of 23h10"). A step without a time takes what its sub-steps add up to; if they add up to more than the step or the task was given, the sum is used.
+
+### Tag colours
+
+Each tag has a colour, chosen in the editor from fifteen, on a map with every RGB colour (the `+` after the last circle), or typed as an RGB hex code. The map shows each colour as the theme in use will draw it, because the light theme darkens the colours of the tags and the dark theme lightens them.
 
 ### Repetition, times and dates
 
@@ -92,7 +102,9 @@ A task can repeat daily, weekly, monthly or yearly, at a set time or at any time
 
 ### Calendar
 
-The month view shows up to three dots per day. In the week view the grid scrolls, and each hour is tall enough for four names. Each task is a line that reaches up to its name, with a short stroke at the start time. Up to four lines sit side by side. The one that starts first is on the left; among those that start at the same time, the longest comes first, followed by the most recently created. A `+N` marker opens the list for the day. A name that would be illegible is not shown.
+The month view shows up to three dots per day. The week and today run from 00h00 to 23h59 and scroll: the week opens an hour before its first task, and today an hour before the current time. In today's view, tasks that overlap share the width; in the week, each hour is tall enough for four names. Each task is a line that reaches up to its name, with a short stroke at the start time. Up to four lines sit side by side. The one that starts first is on the left; among those that start at the same time, the longest comes first, followed by the most recently created. A `+N` marker opens the list for the day. A name that would be illegible is not shown.
+
+On a phone, a sideways swipe moves to the tab beside the current one. In a week that does not fit the screen, the grid moves first and the tab changes at its first or last day; a swipe on the title or on the names of the days always changes the tab.
 
 ### Cancelling and filtering
 
@@ -102,7 +114,16 @@ The funnel button chooses which tags appear in the lists and the calendar, four 
 
 ### Wrapped
 
-The Wrapped tab shows the year in figures, with arrows to move to other years. It has a ring by state (repeating tasks count as "Routines"), tags and hours, days of the week, a month-by-month chart (created, done, overdue and hours), routines and fun facts. It follows the tag filter. A deleted task is still counted in the ring and under "Deleted", only as a number; it is left out while the filter is on. Hours come from "Time required" or, without it, from the interval within the same day.
+The Wrapped tab shows the year in figures, with arrows to move to other years. It has a ring by state (repeating tasks count as "Routines"), the months, the tags and hours of the year, the days of the week, the routines and fun facts. It follows the tag filter. A deleted task is still counted in the ring and under "Deleted", only as a number; it is left out while the filter is on. Hours come from "Time required" or, without it, from the interval within the same day.
+
+"Month by month" measures each month in four ways, with the tags of the chosen month beside it, the one with the most hours first:
+
+- Created: what was created in that month, and the time it requires.
+- Done: what was completed in that month. Each step counts apart from its task, in the month in which it was ticked, and unticking it takes its hours back. Completing a task adds only what its steps had not counted yet.
+- Overdue: what was not ready by a deadline in that month, whether or not it was completed later, and the repetitions missed.
+- Time spent: the same hours as Done, with the pie divided by time and not by number.
+
+Fun facts hold short figures (record day, streak, punctuality and so on) and six rankings of up to five places: the busiest and the freest months, the months with the most late finishes and with the most left undone, and the days of the week on which the most is completed and the most is late.
 
 ### Widgets
 
@@ -130,10 +151,11 @@ The sun or moon button changes the theme. Zero mode, on computers, is turned on 
 | Key | Action |
 |---|---|
 | `N` | New task |
-| `1` `2` `3` `4` `5` | Tasks, Completed, Month, Week, Wrapped |
+| `1` `2` `3` `4` `5` `6` | Tasks, Completed, Month, Week, Today, Wrapped |
 | `T`, `←` `→` | Today; previous and next month, week or year |
 | `Ctrl+S`, `Esc` | Save; go back |
-| On a step: `Enter`, `Delete`, `Alt+↑` `Alt+↓` | Rename, delete, move |
+| On a step: `Enter`, `Delete`, `Alt+↑` `Alt+↓` | Edit (`Tab` moves from the name to the time), delete, move |
+| On the colour map: `←` `→` `↑` `↓` | Change the colour |
 
 ## Data, backups and several devices
 
@@ -253,7 +275,7 @@ CALMA_FILE=/tmp/calma-test.json cargo run
 
 ### Tests and resource use
 
-The tests are at the end of the files in `src/`. They cover the model and repetition, the rules of each view, the Wrapped figures, import and export, file permissions, the filter, the clock and the colour contrast. The interface has no automated tests, so check it by hand at 1040×700, 390×844 and 360×640, in both themes (the window does not shrink below 360×600).
+The tests are at the end of the files in `src/`. They cover the model and repetition, the rules of each view, the Wrapped figures, import and export, file permissions, the filter, the clock and the colour contrast. The interface has no automated tests, so check it by hand at 1920×1080, 1040×700, 390×844 and 360×640, in both themes (the window does not shrink below 360×600).
 
 While idle, the app must not wake up. To confirm this on Linux, leave the window open and untouched and run:
 
@@ -316,7 +338,7 @@ A widget writes the same file as the app. The app reads it again when it comes b
 | `ui/theme.slint` | Palette, fonts and icons |
 | `ui/widgets.slint` | Buttons, fields, dialogs |
 | `ui/timeline.slint`, `calendar.slint`, `wrapped.slint` | The views |
-| `ui/editor.slint`, `pickers.slint` | Editor, clock and mini calendar |
+| `ui/editor.slint`, `pickers.slint` | Editor, clock, mini calendar and colour map |
 | `ui/filter.slint`, `import.slint` | The filter and import dialogs |
 
 | Global | Purpose |
@@ -341,7 +363,7 @@ A widget writes the same file as the app. The app reads it again when it comes b
       "repeat": { "At": "08:00:00" },
       "every": "Week",
       "weekdays": 5,
-      "steps": [{ "title": "Balcony", "done": null, "steps": [] }],
+      "steps": [{ "title": "Balcony", "minutes": 20, "done": null, "steps": [] }],
       "since": "2026-12-01"
     }
   ],
@@ -354,6 +376,7 @@ A widget writes the same file as the app. The app reads it again when it comes b
 
 - `repeat` is `"Never"`, `"Anytime"` (once in the day) or `{"At": "HH:MM:SS"}`. `every` is `Day`, `Week`, `Month` or `Year`, and `interval` says how many of them pass between repetitions (0 counts as 1).
 - `weekdays` has one bit per day, starting on Monday (5 means Monday and Wednesday).
+- `minutes`, in a task or a step, is the time required; 0 means that none was given.
 - `done`, `created`, `cancelled`, `history` and `since` hold dates in the form `YYYY-MM-DD`.
 - `tag_colors` holds each colour as `0xRRGGBB` written in decimal.
 - `deleted` gives, for each year, how many deleted tasks were completed, to do, routines, overdue and cancelled, in that order. It holds nothing of their content.
@@ -448,7 +471,7 @@ Keep a copy of `~/calma.keystore` somewhere other than this computer, and never 
 
    ```sh
    git switch main && git pull
-   git tag v2.6.0 && git push origin v2.6.0
+   git tag v2.7.0 && git push origin v2.7.0
    ```
 
 A tag that does not match `Cargo.toml` publishes nothing. Do not reuse a number: if a release turns out badly, publish the next one. In the meantime, you can mark the previous release as "latest" on the releases page (the installers follow it), bearing in mind that an old version discards the new fields of the file.
@@ -462,7 +485,7 @@ A tag that does not match `Cargo.toml` publishes nothing. Do not reuse a number:
 | `android.yml` (APK) | by hand, or from Release | the APK, signed with your key |
 | `ios.yml` (iPhone) | by hand | an unsigned `.ipa`, not part of the release |
 
-Dependabot proposes updates to the libraries and actions (weekly) and to the Docker image (monthly). On one of its pull requests, check that the tests pass and run `make licenses`. For a new version of Slint, also look at the interface at the three sizes.
+Dependabot proposes updates to the libraries and actions (weekly) and to the Docker image (monthly). On one of its pull requests, check that the tests pass and run `make licenses`. For a new version of Slint, also look at the interface at the sizes given in [Tests and resource use](#tests-and-resource-use).
 
 ## Known limitations
 
@@ -471,6 +494,7 @@ Dependabot proposes updates to the libraries and actions (weekly) and to the Doc
 - The task file is not encrypted and there is no synchronisation.
 - The binaries carry no publisher signature.
 - "Add only" recognises the same task by its calendar identifier or, without one, by its name, dates and repetition, so a task renamed on one side is added again.
+- In a repeating task, a step keeps only its last completion. If a repetition is left halfway, the time of its steps leaves Wrapped when they are ticked again.
 - Task identifiers are consecutive numbers, so two devices can create the same one.
 - There are no reminders, notifications, task search or undo.
 - Android has no "Open with", so a file to be imported has to be in the folder of the app.

@@ -4,16 +4,17 @@ export struct Row {
     kind: int,          // 0 = group heading, 1 = task, 2 = step
     id: int,
     path: string,       // "" = the task; "1.0" = 1st sub-step of the 2nd step
-    level: int,         // 0 task, 1..3 steps
     title: string,
     meta: string,
     desc: string,
     color: color,
     done: bool,
     late: bool,
-    progress: string,   // "2/5"
+    hours: string,      // time still to be done, or what it took
+    whole: string,      // "of 5h", once part of it is done
+    progress: string,   // "2/5"; empty = nothing to unfold
     collapsed: bool,
-    depth: int,         // branch where the circle sits (0 = main line)
+    depth: int,         // 0 task, 1..6 steps: the branch where the circle sits
     prev: int,          // branch of the previous row: if smaller, a new one opens here
     next: int,          // branch of the next row: if smaller, those above close
     deepest: int,       // deepest branch of this task: 0 = no steps in view
@@ -48,11 +49,13 @@ export struct WeekBar {
     id: int,
     day: int,
     lane: int,
+    lanes: int,         // how many share the width while they overlap
     top: float,         // px inside the grid
     height: float,
     label-top: float,   // -1 when the name would be illegible
     sticky: bool,       // comes from an earlier day: the name follows the top
     name: string,
+    when: string,       // "09h00 – 12h00"; only filled in for a single day
     color: color,
 }
 
@@ -78,8 +81,9 @@ export struct HourLine {
 
 export struct StepRow {
     path: string,
-    level: int,         // 1..3
+    level: int,         // 1..6
     title: string,
+    hours: string,
     done: bool,
     editing: bool,
 }
@@ -106,6 +110,7 @@ export struct ImportFile {
 export struct Share {
     label: string,
     value: string,
+    hours: string,          // only the months have it
     percent: string,
     path: string,           // drawing in a 1000×1000 square
     x: float,               // label centre, as a fraction of the side; < 0 = no label
@@ -116,6 +121,7 @@ export struct Share {
 export struct Meter {
     name: string,
     detail: string,
+    hours: string,          // only the tags of a month have it
     value: float,           // 0..1
     extra: float,           // second segment (missed)
 }
@@ -134,6 +140,12 @@ export struct Fact {
     detail: string,
 }
 
+// The first five of something.
+export struct Ranking {
+    title: string,
+    items: [Meter],
+}
+
 export global Stats {
     in property <string> year;
     in property <bool> filtered;
@@ -146,13 +158,14 @@ export global Stats {
     in property <[Meter]> tags;
     in property <[Column]> days;
     in property <string> days-note;
-    in property <int> metric;              // 0 created, 1 done, 2 overdue, 3 hours
+    in property <int> metric;              // 0 created, 1 done, 2 overdue, 3 time spent
     in property <int> month;               // the chosen one, 0..11
     in property <[Share]> months;
-    in property <string> month-detail;
+    in property <[Meter]> month-tags;
     in property <[Fact]> highlights;
     in property <[Meter]> routines;
     in property <[Fact]> facts;
+    in property <[Ranking]> rankings;
 
     callback set-metric(int);
     callback set-month(int);
@@ -162,7 +175,7 @@ export global Data {
     in property <[Row]> rows;
     in property <string> summary;
     in property <string> empty;
-    in-out property <int> view;            // 0 tasks, 1 completed, 2 month, 3 week, 4 wrapped
+    in-out property <int> view;            // 0 tasks, 1 completed, 2 month, 3 week, 4 today, 5 wrapped
     in property <bool> by-tag;
     in property <string> cal-title;
     in property <[DayCell]> cells;
@@ -173,6 +186,8 @@ export global Data {
     in property <[WeekMore]> more;
     in property <float> grid-height;     // px; the grid scrolls if it does not fit
     in property <float> scroll-y;
+    in-out property <bool> week-start;    // the week is scrolled to its first day
+    in-out property <bool> week-end;      // ... to its last
     in-out property <bool> day-list;      // the list for one day, over the week
     in property <[WeekChip]> chips;
     in property <int> chip-lines;
@@ -200,7 +215,7 @@ export global Act {
     callback show(int);
     callback sort(bool);
     callback toggle(int, string);
-    callback collapse(int);
+    callback collapse(int, string);        // folds or unfolds a task or a step
     callback edit(int);
     callback new-task(string);             // date or ""
     callback shift(int);
@@ -236,6 +251,9 @@ export global Form {
     in-out property <string> end-date;
     in-out property <string> end-time;
     in-out property <string> step-text;
+    in-out property <string> step-time;
+    in-out property <bool> step-clock;     // the time gets the keyboard, not the name
+    in property <string> steps-note;       // what the steps add up to
     in-out property <string> error;
     in property <int> repeat;
     in property <int> every;              // 0 day, 1 week, 2 month, 3 year
@@ -256,7 +274,8 @@ export global Form {
     callback delete-step(string);
     callback commit-step();
     callback cancel-step();
-    callback drag-step(int, int, int);     // row, before which row, level 0..2
+    callback time-step(string);            // edits the time of a step
+    callback drag-step(int, int, int);     // row, before which row, level 0..5
     callback nudge-step(string, bool);     // upwards?
     callback save();
     callback cancel();

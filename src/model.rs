@@ -4,14 +4,19 @@ use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Step, sub-step and sub-sub-step.
-pub const MAX_DEPTH: usize = 3;
+/// A step and up to five levels of sub-steps.
+pub const MAX_DEPTH: usize = 6;
+/// The longest time a task or a step can be given.
+pub const MAX_MINUTES: u32 = 100_000;
 /// Duration used to draw a task that has no estimated time.
 pub const DEFAULT_MINUTES: u32 = 30;
-const DAY_END: u32 = 24 * 60;
+pub const DAY_END: u32 = 24 * 60;
 
-/// Tag colours: the theme's sage and five cool tones (the warm one is for overdue items).
-pub const PALETTE: [u32; 6] = [0x7FB285, 0x6FB3AB, 0x8FB0D6, 0xB0A4D0, 0xCC9BB4, 0xAAB7BD];
+/// Tag colours: six quiet tones and nine livelier ones. None is red, which means overdue.
+pub const PALETTE: [u32; 15] = [
+    0x7FB285, 0x6FB3AB, 0x8FB0D6, 0xB0A4D0, 0xCC9BB4, 0xAAB7BD, 0x45C57F, 0x2FB8A6, 0x4FA8E8,
+    0x7C8CF0, 0xB07CE8, 0xE07AC0, 0xF0A35E, 0xDBB43C, 0x9FC745,
+];
 /// The old palette (ten colours) and the new colour that stands for each one.
 const OLD_PALETTE: [(u32, usize); 10] = [
     (0x8FBF9F, 0),
@@ -43,6 +48,21 @@ pub struct Step {
     pub steps: Vec<Step>,
     /// Day on which it was created (older ones lack it).
     pub created: Option<NaiveDate>,
+    /// Time required, 0 = not estimated.
+    pub minutes: u32,
+}
+
+impl Step {
+    /// Minutes it takes: its own estimate, or its sub-steps together if they take longer.
+    pub fn total(&self) -> u32 {
+        self.minutes.max(sum(&self.steps, Step::total))
+    }
+}
+
+fn sum(steps: &[Step], minutes: impl Fn(&Step) -> u32) -> u32 {
+    steps
+        .iter()
+        .fold(0, |total, s| total.saturating_add(minutes(s)))
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq)]
@@ -81,7 +101,6 @@ pub struct Task {
     pub until: Option<NaiveTime>,
     pub done: Option<NaiveDate>,
     pub steps: Vec<Step>,
-    pub collapsed: bool,
     pub created: Option<NaiveDate>,
     pub every: Every,
     /// Interval between repetitions (days, weeks...); 0 counts as 1.
@@ -183,22 +202,87 @@ impl Task {
         paths_of(&self.steps)
     }
 
-    /// The highest completed node of each branch (what goes to "Completed").
-    pub fn done_roots(&self, today: NaiveDate) -> Vec<Path> {
-        if self.own_done(&[], today) {
-            return vec![Vec::new()];
+    /// (completed, total) steps below a node.
+    pub fn progress(&self, path: &[usize], today: NaiveDate) -> (usize, usize) {
+        fn count(t: &Task, steps: &[Step], above: bool, today: NaiveDate) -> (usize, usize) {
+            steps.iter().fold((0, 0), |(done, total), s| {
+                let own = above || t.counts(s.done, today);
+                let (d, n) = count(t, &s.steps, own, today);
+                (done + usize::from(own) + d, total + 1 + n)
+            })
         }
-        self.step_paths()
-            .into_iter()
-            .filter(|p| self.own_done(p, today) && !self.is_done(&p[..p.len() - 1], today))
-            .collect()
+        let steps = self.step(path).map_or(&self.steps, |s| &s.steps);
+        count(self, steps, self.is_done(path, today), today)
     }
 
-    /// (completed, total) steps.
-    pub fn progress(&self, today: NaiveDate) -> (usize, usize) {
-        let paths = self.step_paths();
-        let done = paths.iter().filter(|p| self.is_done(p, today)).count();
-        (done, paths.len())
+    /// Minutes the task takes: the "time required" or, without one, its same-day interval;
+    /// more if its steps add up to more.
+    pub fn total(&self) -> u32 {
+        let own = if self.minutes > 0 {
+            self.minutes
+        } else {
+            let span = match (self.repeat, self.start, self.end) {
+                (Repeat::At(at), ..) => self.until.map(|u| u - at),
+                (Repeat::Never, Some(s), Some(e)) if s.date() == e.date() => {
+                    // "All day" does not mean 24 hours of work.
+                    let all_day = s.time() == NaiveTime::MIN && (e.hour(), e.minute()) == (23, 59);
+                    (!all_day).then(|| e - s)
+                }
+                _ => None,
+            };
+            span.map_or(0, |d| d.num_minutes().max(0) as u32)
+        };
+        own.max(sum(&self.steps, Step::total))
+    }
+
+    /// (minutes a node takes, minutes still to be done): each completed step takes its
+    /// time off everything above it.
+    pub fn time(&self, path: &[usize], today: NaiveDate) -> (u32, u32) {
+        fn left(t: &Task, s: &Step, today: NaiveDate) -> u32 {
+            if t.counts(s.done, today) {
+                return 0;
+            }
+            s.total() - sum(&s.steps, |c| c.total() - left(t, c, today))
+        }
+        let (total, steps) = match self.step(path) {
+            Some(s) => (s.total(), &s.steps),
+            None => (self.total(), &self.steps),
+        };
+        if self.is_done(path, today) {
+            return (total, 0);
+        }
+        (
+            total,
+            total - sum(steps, |s| s.total() - left(self, s, today)),
+        )
+    }
+
+    /// Gives each day its minutes. `day` says when a node (`None` = the task) was completed,
+    /// created...; a node counts what its steps have not counted yet, and one without a day
+    /// leaves its time to the node above. Returns the minutes given.
+    pub fn spread(
+        &self,
+        day: &dyn Fn(Option<&Step>) -> Option<NaiveDate>,
+        add: &mut dyn FnMut(NaiveDate, u32),
+    ) -> u32 {
+        fn walk(
+            node: Option<&Step>,
+            (total, steps): (u32, &[Step]),
+            day: &dyn Fn(Option<&Step>) -> Option<NaiveDate>,
+            add: &mut dyn FnMut(NaiveDate, u32),
+        ) -> u32 {
+            let inner = steps.iter().fold(0u32, |n, s| {
+                n.saturating_add(walk(Some(s), (s.total(), &s.steps), day, add))
+            });
+            match day(node) {
+                Some(d) => {
+                    add(d, total - inner);
+                    total
+                }
+                None => inner,
+            }
+        }
+        walk(None, (self.total(), &self.steps), day, add)
     }
 
     pub fn series_start(&self) -> Option<NaiveDate> {
@@ -472,7 +556,7 @@ pub fn parse_minutes(s: &str) -> Option<u32> {
         }
         None => strip(&s).parse().ok()?,
     };
-    (total <= 100_000).then_some(total)
+    (total <= MAX_MINUTES).then_some(total)
 }
 
 pub fn fmt_minutes(m: u32) -> String {
@@ -528,7 +612,7 @@ pub fn step_mut<'a>(steps: &'a mut Vec<Step>, path: &[usize]) -> Option<&'a mut 
 }
 
 /// Adds an empty step to the task (empty `parent`) or to another step.
-/// Returns the path of the new one, or `None` if it would go past the 3rd level.
+/// Returns the path of the new one, or `None` if it would go past the last level.
 pub fn add_step(steps: &mut Vec<Step>, parent: &[usize]) -> Option<Path> {
     if parent.len() >= MAX_DEPTH {
         return None;
@@ -681,11 +765,15 @@ mod tests {
     }
 
     #[test]
-    fn adding_and_removing_steps_respects_three_levels() {
+    fn adding_and_removing_steps_respects_the_levels() {
         let mut s = tree();
         assert_eq!(add_step(&mut s, &[]), Some(vec![2]));
         assert_eq!(add_step(&mut s, &[1]), Some(vec![1, 0]));
-        assert_eq!(add_step(&mut s, &[0, 0, 0]), None); // would be the 4th level
+        // A step and five levels of sub-steps: a seventh level does not exist.
+        for depth in 3..MAX_DEPTH {
+            assert!(add_step(&mut s, &vec![0; depth]).is_some());
+        }
+        assert_eq!(add_step(&mut s, &[0; MAX_DEPTH]), None);
         assert_eq!(remove_step(&mut s, &[0, 0]).unwrap().title, "A1");
         assert_eq!(remove_step(&mut s, &[9]), None);
     }
@@ -709,15 +797,27 @@ mod tests {
         // Into itself, or to the same place: nothing changes.
         assert_eq!(drag(0, 2, 1), (false, same.clone()));
         assert_eq!(drag(3, 3, 1), (false, same.clone()));
-        // A (3 levels) does not fit inside B, so it stays a step.
-        assert_eq!(drag(0, 5, 2), (true, "B A .A1 ..A1a .A2".into()));
+        // A goes inside B, with everything below it.
+        assert_eq!(drag(0, 5, 2), (true, "B .A ..A1 ...A1a ..A2".into()));
+        // A step that already takes up every level does not fit inside another one.
+        let mut tall = tree();
+        for depth in 3..MAX_DEPTH {
+            add_step(&mut tall, &vec![0; depth]);
+        }
+        let rows = paths_of(&tall).len();
+        assert!(move_step(&mut tall, 0, rows, 5));
+        assert_eq!((tall[0].title.as_str(), tall[1].title.as_str()), ("B", "A"));
         // Dropping in the middle of a branch adopts that branch's level.
         assert_eq!(drag(4, 2, 0), (true, "A .A1 ..B ..A1a .A2".into()));
         // With no valid level (a step with children does not fit there), nothing changes.
         let mut deep = tree();
+        for depth in 3..MAX_DEPTH {
+            add_step(&mut deep, &vec![0; depth]);
+        }
         deep[1].steps.push(step("B1", vec![]));
-        assert!(!move_step(&mut deep, 4, 2, 1));
-        assert_eq!(shape(&deep), "A .A1 ..A1a .A2 B .B1");
+        let (from, before) = (paths_of(&deep).len() - 2, shape(&deep));
+        assert!(!move_step(&mut deep, from, MAX_DEPTH - 1, 1));
+        assert_eq!(shape(&deep), before);
     }
 
     #[test]
@@ -735,13 +835,63 @@ mod tests {
         t.set_done(&[0, 1], true, d(22)); // A2
         t.set_done(&[], true, d(22));
         assert!(t.is_done(&[0, 0, 0], d(22)));
-        assert_eq!(t.done_roots(d(22)), vec![Vec::<usize>::new()]);
         t.set_done(&[], false, d(22));
-        assert_eq!(t.done_roots(d(22)), vec![vec![0, 1]]);
+        assert_eq!(t.progress(&[], d(22)), (1, 5));
+        assert_eq!(t.progress(&[0], d(22)), (1, 3));
         // Unticking a child reopens its parents.
         t.set_done(&[0], true, d(22));
         t.set_done(&[0, 0, 0], false, d(22));
         assert!(!t.is_done(&[0], d(22)));
+    }
+
+    #[test]
+    fn completed_steps_take_their_time_off_the_task() {
+        let mut t = Task {
+            minutes: 600,
+            ..task_with_steps()
+        };
+        t.steps[0].steps[0].minutes = 220; // A1, 3h40
+        t.steps[0].steps[0].steps[0].minutes = 60; // A1a
+        t.steps[1].minutes = 30; // B
+        assert_eq!(t.time(&[], d(22)), (600, 600));
+        // A has no estimate: it takes what A1 takes.
+        assert_eq!(t.time(&[0], d(22)), (220, 220));
+        t.set_done(&[0, 0, 0], true, d(20));
+        assert_eq!(t.time(&[], d(22)), (600, 540));
+        assert_eq!(t.time(&[0], d(22)), (220, 160));
+        t.set_done(&[0, 0], true, d(21));
+        assert_eq!(t.time(&[], d(22)), (600, 380));
+        assert_eq!(t.time(&[0, 0, 0], d(22)), (60, 0));
+
+        // Each one counts on its own day, and the task only what was left.
+        t.set_done(&[], true, d(22));
+        let days = |t: &Task| {
+            let mut out = Vec::new();
+            let all = t.spread(&|s| s.map_or(t.done, |s| s.done), &mut |day, m| {
+                out.push((day.day(), m));
+            });
+            (all, out)
+        };
+        assert_eq!(days(&t), (600, vec![(20, 60), (21, 160), (22, 380)]));
+        // Reopening takes the time back.
+        t.set_done(&[0, 0], false, d(22));
+        assert_eq!(days(&t), (60, vec![(20, 60)]));
+        // Steps that take longer than the task was given are what counts.
+        t.minutes = 60;
+        assert_eq!(t.total(), 250);
+    }
+
+    #[test]
+    fn a_task_without_an_estimate_takes_its_interval() {
+        let mut t = Task {
+            start: Some(dt(1, 9, 0)),
+            end: Some(dt(1, 11, 0)),
+            ..Task::default()
+        };
+        assert_eq!(t.total(), 120);
+        t.start = Some(dt(1, 0, 0));
+        t.end = Some(dt(1, 23, 59));
+        assert_eq!(t.total(), 0);
     }
 
     #[test]
