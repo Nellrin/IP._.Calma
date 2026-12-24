@@ -167,6 +167,7 @@ Everything is kept in one JSON file, which is written atomically:
 | macOS | `~/Library/Application Support/calma/tarefas.json` |
 | Windows | `%APPDATA%\calma\tarefas.json` |
 | Android | the private folder of the app (uninstalling deletes it) |
+| iPhone | the private folder that the app shares with its widgets |
 
 The file name is the Portuguese word for "tasks". It has been kept so that data from earlier versions still loads.
 
@@ -178,11 +179,11 @@ The `CALMA_FILE` variable changes the path. If the file is damaged, the app keep
 
 Open "Settings and about", then "Import and export".
 
-To import, put the `.ics` file, or a Calma `.json` file, in the downloads folder and tap its name; on a computer you can also type the path. On Android the folder is `Android/media/app.calma.todo`. By default, importing only adds: it changes and deletes nothing that you already have, and the same event is not added twice. Past events are left out unless you choose to bring them in as done.
+To import, put the `.ics` file, or a Calma `.json` file, in the downloads folder and tap its name; on a computer you can also type the path. On Android the folder is `Android/media/app.calma.todo`, and on iPhone the Calma folder of the Files app. By default, importing only adds: it changes and deletes nothing that you already have, and the same event is not added twice. Past events are left out unless you choose to bring them in as done.
 
 "Replace all" works only with a Calma `.json` file and makes the device an exact copy of it, including deletions and the count of deleted tasks. It asks for confirmation and first saves your data to `calma-before-<time>.json` in the import folder. Replacing with that file takes you back.
 
-".ics calendar" exports the dated tasks for use in another calendar. It is a copy made at that moment, without synchronisation, and colours are not included. "All .json" exports a complete copy.
+".ics calendar" exports the dated tasks for use in another calendar. It is a copy made at that moment, without synchronisation. Steps go in the description of the event; colours and the time of each step are not included. "All .json" exports a complete copy.
 
 ### Several devices
 

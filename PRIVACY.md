@@ -4,7 +4,7 @@ Calma collects nothing. It has no accounts, telemetry, advertising or crash repo
 
 ## What data exists and where it is kept
 
-The data consists of what you write (tasks, descriptions, steps, dates and tags), the days on which you completed, created or cancelled each item (these feed the Wrapped tab), the number of tasks you have deleted per year and state (numbers only) and two preferences (theme and zero mode). All of it is stored in a single JSON file on your device, without encryption.
+The data consists of what you write (tasks, descriptions, steps, dates, repetitions, times required, and tags with their colours), the identifiers of the events you import, the days on which you completed, created or cancelled each item (these feed the Wrapped tab), the number of tasks you have deleted per year and state (numbers only) and three preferences (theme, order of the list and zero mode). All of it is stored in a single JSON file on your device, without encryption.
 
 | System | File |
 |---|---|
@@ -12,6 +12,7 @@ The data consists of what you write (tasks, descriptions, steps, dates and tags)
 | macOS | `~/Library/Application Support/calma/tarefas.json` |
 | Windows | `%APPDATA%\calma\tarefas.json` |
 | Android | the private folder of the app |
+| iPhone | the private folder that the app shares with its widgets |
 
 If you keep sensitive data (for example, about health or about other people), turn on the disk encryption of your device.
 
@@ -19,9 +20,9 @@ If you keep sensitive data (for example, about health or about other people), tu
 
 The widgets show tasks on the home screen of the phone, where anyone who sees the screen can read them. They exist only if you add them.
 
-Exports (`.ics` and `.json`) are written only when you ask for them, to the downloads folder (`Download` on Android). They are not encrypted.
+Exports (`.ics` and `.json`) are written only when you ask for them, to the downloads folder (`Download` on Android, the Calma folder of the Files app on iPhone). They are not encrypted.
 
-Before "Replace all", the app saves your previous data to `calma-before-<time>.json` in the import folder (the downloads folder on a computer, `Android/media/app.calma.todo` on Android). That copy is not encrypted and is not deleted automatically.
+Before "Replace all", the app saves your previous data to `calma-before-<time>.json` in the import folder (the downloads folder on a computer, `Android/media/app.calma.todo` on Android, the Calma folder of the Files app on iPhone). That copy is not encrypted and is not deleted automatically.
 
 Any system backups that you have turned on will include the file. On Android, the automatic backup to your Google account may include the data of the app, and Calma cannot turn it off. If you do not want it, turn it off in the Android settings.
 
