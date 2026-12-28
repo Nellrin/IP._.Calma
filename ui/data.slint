@@ -1,24 +1,58 @@
+import { Theme } from "theme.slint";
+
 // Everything that passes between Rust and the interface.
 
+// A colour of the timeline: that of a tag, that of an overdue task or, transparent, the
+// green of the line itself.
+export struct Tone {
+    color: color,
+    late: bool,
+}
+
+export global Tint {
+    public pure function of(tone: Tone) -> color {
+        return tone.late ? Theme.late : tone.color.alpha == 0 ? Theme.line : Theme.tag(tone.color);
+    }
+}
+
+// A step in view. `depth` is its branch, 1..6, and `prev` and `next` those of its neighbours
+// (0 = the line of the task): a new branch opens where it grows, and closes where it shrinks.
+export struct StepLine {
+    path: string,       // "1.0" = 1st sub-step of the 2nd step
+    title: string,
+    done: bool,
+    hours: string,      // time still to be done, or what it took
+    progress: string,   // "2 of 5"; empty = nothing to unfold
+    part: float,        // the same, 0..1
+    collapsed: bool,
+    depth: int,
+    prev: int,
+    next: int,
+}
+
+// A line of the list: a heading or a task with the steps that are unfolded.
 export struct Row {
-    kind: int,          // 0 = group heading, 1 = task, 2 = step
+    heading: bool,
     id: int,
-    path: string,       // "" = the task; "1.0" = 1st sub-step of the 2nd step
     title: string,
     meta: string,
     desc: string,
-    color: color,
+    tone: Tone,         // of the task; in a heading, whether it is "Overdue"
+    above: Tone,        // of the task before a heading
+    below: Tone,        // of the next task, if it follows without a heading
     done: bool,
-    late: bool,
-    hours: string,      // time still to be done, or what it took
-    whole: string,      // "of 5h", once part of it is done
-    progress: string,   // "2/5"; empty = nothing to unfold
+    hours: string,
+    whole: string,
+    progress: string,
+    part: float,
     collapsed: bool,
-    depth: int,         // 0 task, 1..6 steps: the branch where the circle sits
-    prev: int,          // branch of the previous row: if smaller, a new one opens here
-    next: int,          // branch of the next row: if smaller, those above close
-    deepest: int,       // deepest branch of this task: 0 = no steps in view
-    light: bool,        // light or dark band of the group
+    steps: [StepLine],
+}
+
+// A task inside a day of the month.
+export struct DayMark {
+    name: string,
+    tone: Tone,
 }
 
 export struct DayCell {
@@ -27,8 +61,9 @@ export struct DayCell {
     inside: bool,
     today: bool,
     picked: bool,
-    dots: [color],
-    more: int,
+    marks: [DayMark],   // with a time or a deadline: the first ones
+    free: [Tone],       // at any time: the first ones
+    total: int,         // how many tasks there are
 }
 
 export struct AgendaItem {
@@ -52,10 +87,9 @@ export struct WeekBar {
     lanes: int,         // how many share the width while they overlap
     top: float,         // px inside the grid
     height: float,
-    label-top: float,   // -1 when the name would be illegible
     sticky: bool,       // comes from an earlier day: the name follows the top
     name: string,
-    when: string,       // "09h00 – 12h00"; only filled in for a single day
+    when: string,       // "09h00 – 12h00"
     color: color,
 }
 
@@ -110,9 +144,11 @@ export struct ImportFile {
 export struct Share {
     label: string,
     value: string,
-    hours: string,          // only the months have it
+    tasks: string,          // these three, only the months
+    steps: string,
+    hours: string,
     percent: string,
-    path: string,           // drawing in a 1000×1000 square
+    part: float,            // 0..1 of the wheel
     x: float,               // label centre, as a fraction of the side; < 0 = no label
     y: float,
 }
@@ -124,6 +160,7 @@ export struct Meter {
     hours: string,          // only the tags of a month have it
     value: float,           // 0..1
     extra: float,           // second segment (missed)
+    color: color,           // of the tag; transparent = "Others"
 }
 
 // A day of the week in the bar chart.
@@ -155,6 +192,8 @@ export global Stats {
     in property <bool> no-tasks;
     in property <string> done-percent;
     in property <[Share]> ring;
+    in property <string> month-count;      // in the middle of the wheel of months
+    in property <bool> months-empty;
     in property <[Meter]> tags;
     in property <[Column]> days;
     in property <string> days-note;
@@ -169,6 +208,9 @@ export global Stats {
 
     callback set-metric(int);
     callback set-month(int);
+    // A wheel of glass, `size` screen pixels wide: the slices, their colours, how much of it is
+    // the hole, and which slice stands out (-1 = none).
+    pure callback wheel([Share], [color], int, float, int) -> image;
 }
 
 export global Data {
@@ -178,6 +220,7 @@ export global Data {
     in-out property <int> view;            // 0 tasks, 1 completed, 2 month, 3 week, 4 today, 5 wrapped
     in property <bool> by-tag;
     in property <string> cal-title;
+    in property <string> cal-short;        // the same, for a narrow screen; "" = no other
     in property <[DayCell]> cells;
     in property <string> agenda-title;
     in property <[AgendaItem]> agenda;
@@ -250,10 +293,12 @@ export global Form {
     in-out property <string> start-time;
     in-out property <string> end-date;
     in-out property <string> end-time;
+    in-out property <string> new-step;     // written below the steps, not added yet
+    in-out property <string> new-time;
     in-out property <string> step-text;
     in-out property <string> step-time;
     in-out property <bool> step-clock;     // the time gets the keyboard, not the name
-    in property <string> steps-note;       // what the steps add up to
+    in property <string> steps-note;       // "4h20 left of 6h30"
     in-out property <string> error;
     in property <int> repeat;
     in property <int> every;              // 0 day, 1 week, 2 month, 3 year
@@ -269,7 +314,8 @@ export global Form {
     callback set-every(int);
     callback pick-color(color);
     callback hex-accepted();
-    callback add-step(string);             // "" = to the task
+    callback append-step();                // adds `new-step` to the task
+    callback add-step(string);             // an empty one below another
     callback rename-step(string);
     callback delete-step(string);
     callback commit-step();

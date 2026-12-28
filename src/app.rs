@@ -124,10 +124,11 @@ fn refresh(ui: &MainWindow, s: &State) {
         }
         2 => {
             data.set_cal_title(view::month_title(s.month).into());
+            data.set_cal_short(SharedString::new());
             data.set_cells(view::model(view::month_cells(
                 s.month,
                 Some(s.picked),
-                today,
+                now,
                 Some(&shown),
             )));
             data.set_agenda_title(view::agenda_title(s.picked).into());
@@ -135,7 +136,8 @@ fn refresh(ui: &MainWindow, s: &State) {
         }
         3 | 4 => {
             let w = if s.view == 3 {
-                data.set_cal_title(view::week_title(s.week).into());
+                data.set_cal_title(view::week_title(s.week, false).into());
+                data.set_cal_short(view::week_title(s.week, true).into());
                 view::week(&shown, s.week, 7, s.week_height, now)
             } else {
                 data.set_cal_title(view::day_title(today).into());
@@ -404,6 +406,8 @@ fn fingerprint(ui: &MainWindow, d: &Draft) -> String {
         f.get_start_time(),
         f.get_end_date(),
         f.get_end_time(),
+        f.get_new_step(),
+        f.get_new_time(),
     ]
     .join("\u{1}");
     let colors: Vec<_> = d.tags.iter().map(|t| d.colors.get(t)).collect();
@@ -434,12 +438,8 @@ fn show_steps(ui: &MainWindow, d: &Draft) {
     (task.minutes, task.until, task.start, task.end) = (0, None, None, None);
     f.set_steps_note(match task.time(&[], today()) {
         (0, _) => SharedString::new(),
-        (total, left) => format!(
-            "The steps add up to {}, with {} still to be done.",
-            fmt_minutes(total),
-            fmt_minutes(left)
-        )
-        .into(),
+        (total, left) if left == 0 || left == total => fmt_minutes(total).into(),
+        (total, left) => format!("{} left of {}", fmt_minutes(left), fmt_minutes(total)).into(),
     });
 }
 
@@ -554,6 +554,8 @@ fn open_editor(ui: &MainWindow, s: &mut State, id: Option<u64>, day: Option<Naiv
     f.set_error(SharedString::new());
     f.set_selected(SharedString::new());
     f.set_step_text(SharedString::new());
+    f.set_new_step(SharedString::new());
+    f.set_new_time(SharedString::new());
     f.set_tag(0);
     f.set_palette(view::model(PALETTE.iter().map(|&c| view::rgb(c)).collect()));
 
@@ -702,6 +704,28 @@ fn commit_step(ui: &MainWindow, d: &mut Draft) -> bool {
     true
 }
 
+/// Adds the step written below the others. `false` if its time cannot be read.
+fn append_step(ui: &MainWindow, d: &mut Draft) -> bool {
+    let f = ui.global::<Form>();
+    let title = f.get_new_step().trim().to_string();
+    if title.is_empty() {
+        return true;
+    }
+    let Some(minutes) = parse_minutes(&f.get_new_time()) else {
+        f.set_error(STEP_TIME.into());
+        return false;
+    };
+    if let Some(step) = add_step(&mut d.steps, &[]).and_then(|p| step_mut(&mut d.steps, &p)) {
+        (step.title, step.minutes) = (title, minutes);
+    }
+    f.set_new_step(SharedString::new());
+    f.set_new_time(SharedString::new());
+    if f.get_error() == STEP_TIME {
+        f.set_error(SharedString::new());
+    }
+    true
+}
+
 /// Opens the text boxes of a step, with the keyboard on its name or on its time.
 fn edit_step(ui: &MainWindow, d: &mut Draft, path: Path, time: bool) {
     let Some(step) = step_mut(&mut d.steps, &path) else {
@@ -735,7 +759,7 @@ fn save_draft(ui: &MainWindow, s: &mut State, flip: bool) {
         ..
     } = s;
     let Some(d) = draft else { return };
-    if !commit_step(ui, d) {
+    if !commit_step(ui, d) || !append_step(ui, d) {
         return;
     }
     show_steps(ui, d);
@@ -878,7 +902,7 @@ fn show_picker_month(ui: &MainWindow, s: &State) {
     p.set_cells(view::model(view::month_cells(
         s.pick_month,
         parse_date(&field, today),
-        today,
+        now(),
         None,
     )));
 }
@@ -1268,6 +1292,11 @@ fn wire(ui: &MainWindow, state: &Rc<RefCell<State>>) {
             show_chips(&ui, store, d);
         }
     });
+    on!(ui, state, Form, on_append_step, |ui, s| {
+        with_steps(&ui, &mut s, |d| {
+            append_step(&ui, d);
+        });
+    });
     on!(
         ui,
         state,
@@ -1640,6 +1669,7 @@ pub fn start(private: Option<PathBuf>) -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     ui.global::<Data>()
         .set_mobile(cfg!(any(target_os = "android", target_os = "ios")));
+    wrapped::draw_wheels(&ui);
     // Links the window to calma.desktop (taskbar icon on Linux). Failure is harmless.
     let _ = slint::set_xdg_app_id("calma");
 

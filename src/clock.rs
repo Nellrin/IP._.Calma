@@ -84,71 +84,6 @@ pub fn sector(from: u32, to: u32, pm: bool) -> String {
     out
 }
 
-/// Slice between two fractions of a turn (0 = top), in the same 1000×1000 square.
-/// With `inner` 0 it is a pie slice; otherwise, a ring segment.
-fn arc(out: &mut String, (inner, outer): (f32, f32), from: f32, to: f32) {
-    // A full turn does not fit a single arc, so it is drawn in two halves.
-    if to - from > 0.99 {
-        // A full pie is a circle without radii, so that the outline does not split it.
-        if inner == 0.0 {
-            let (top, bottom) = (500.0 - outer, 500.0 + outer);
-            let _ = write!(
-                out,
-                "M 500 {top} A {outer} {outer} 0 1 1 500 {bottom} \
-                 A {outer} {outer} 0 1 1 500 {top} Z "
-            );
-            return;
-        }
-        let mid = (from + to) / 2.0;
-        arc(out, (inner, outer), from, mid);
-        arc(out, (inner, outer), mid, to);
-        return;
-    }
-    let large = u8::from(to - from > 0.5);
-    let (a0, a1) = (from * 360.0, to * 360.0);
-    let ((x0, y0), (x1, y1)) = (point(outer, a0), point(outer, a1));
-    let _ = if inner > 0.0 {
-        let ((x2, y2), (x3, y3)) = (point(inner, a1), point(inner, a0));
-        write!(
-            out,
-            "M {x0:.1} {y0:.1} A {outer} {outer} 0 {large} 1 {x1:.1} {y1:.1} \
-             L {x2:.1} {y2:.1} A {inner} {inner} 0 {large} 0 {x3:.1} {y3:.1} Z "
-        )
-    } else {
-        write!(
-            out,
-            "M 500 500 L {x0:.1} {y0:.1} A {outer} {outer} 0 {large} 1 {x1:.1} {y1:.1} Z "
-        )
-    };
-}
-
-/// A ring (or pie) with one slice per count and a gap between neighbours.
-/// For each one: the drawing and where to put the label, as a fraction of the side.
-pub fn chart(counts: &[usize], radii: (f32, f32)) -> Vec<(String, f32, f32)> {
-    let total: usize = counts.iter().sum();
-    let gap = if counts.iter().filter(|&&c| c > 0).count() > 1 {
-        1.3 / 360.0
-    } else {
-        0.0
-    };
-    let mut start = 0.0;
-    counts
-        .iter()
-        .map(|&c| {
-            let part = c as f32 / total.max(1) as f32;
-            let mut path = String::new();
-            if c > 0 {
-                // A very thin slice gets no gap, so that it does not vanish.
-                let trim = if part > 2.0 * gap { gap / 2.0 } else { 0.0 };
-                arc(&mut path, radii, start + trim, start + part - trim);
-            }
-            let (x, y) = point((radii.0 + radii.1) * 0.6, (start + part / 2.0) * 360.0);
-            start += part;
-            (path, x / 1000.0, y / 1000.0)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,18 +110,6 @@ mod tests {
         assert!(pm.starts_with("M 500.0 5.0"), "{pm}");
         let (x, y) = point(PM.1, 210.0);
         assert!(pm.contains(&format!("{x:.1} {y:.1}")), "{pm}");
-    }
-
-    #[test]
-    fn chart_slices() {
-        let c = chart(&[1, 0, 1], (0.0, 480.0));
-        assert!(c[0].0.starts_with("M 500 500 L"), "{}", c[0].0);
-        assert_eq!(c[1].0, "");
-        // Upper half on the right and half on the left.
-        assert!(c[0].1 > 0.5 && c[2].1 < 0.5);
-        // A single slice is the full turn, in two halves.
-        assert_eq!(chart(&[5], (330.0, 480.0))[0].0.matches('M').count(), 2);
-        assert!(!chart(&[5], (0.0, 480.0))[0].0.contains('L'));
     }
 
     #[test]

@@ -4,9 +4,9 @@ use crate::model::{Store, fmt_minutes};
 use crate::stats::{self, Work, Year};
 use crate::ui::{Column, Fact, MainWindow, Meter, Ranking, Share, Stats};
 use crate::view::{self, MONTHS};
-use crate::{clock, filter};
+use crate::{filter, glass};
 use chrono::{Datelike, NaiveDateTime};
-use slint::ComponentHandle;
+use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer};
 use std::collections::BTreeSet;
 
 const DAYS: [(&str, &str); 7] = [
@@ -86,20 +86,21 @@ fn persona(y: &Year) -> (&'static str, String) {
 
 fn ring(y: &Year) -> Vec<Share> {
     let percents = stats::percents(&y.states);
-    clock::chart(&y.states, (330.0, 480.0))
-        .into_iter()
-        .enumerate()
-        .map(|(i, (path, ..))| Share {
+    (0..y.states.len())
+        .map(|i| Share {
             label: stats::STATES[i].into(),
             value: y.states[i].to_string().into(),
             percent: format!("{}%", percents[i]).into(),
-            path: path.into(),
+            part: y.states[i] as f32,
             x: -1.0,
             y: -1.0,
             ..Share::default()
         })
         .collect()
 }
+
+/// How much of the wheel of months is the hole. It must match `wrapped.slint`.
+const HOLE: f32 = 0.4;
 
 fn hours(tag: &stats::Tag) -> String {
     let mut text = count(tag.tasks, "task", "tasks");
@@ -112,7 +113,7 @@ fn hours(tag: &stats::Tag) -> String {
     text
 }
 
-fn tags(y: &Year) -> Vec<Meter> {
+fn tags(y: &Year, store: &Store) -> Vec<Meter> {
     let most = y.tags.first().map_or(1, |t| t.tasks);
     let mut out: Vec<Meter> = y
         .tags
@@ -122,6 +123,7 @@ fn tags(y: &Year) -> Vec<Meter> {
             name: t.name.as_str().into(),
             detail: hours(t).into(),
             value: ratio(t.tasks, most),
+            color: view::rgb(store.color_of(&t.name)),
             ..Meter::default()
         })
         .collect();
@@ -201,34 +203,66 @@ fn measure(metric: i32) -> usize {
     ][metric.clamp(0, 3) as usize]
 }
 
-fn months(y: &Year, metric: i32) -> Vec<Share> {
+/// The months, and what the wheel says in its centre about the chosen one.
+fn months(y: &Year, metric: i32, chosen: usize) -> (Vec<Share>, String) {
     let work = y.months.each_ref().map(|m| m.work[measure(metric)]);
     let values = work.map(|w| match metric {
         3 => w.minutes as usize,
         _ => w.tasks + w.steps,
     });
     let percents = stats::percents(&values);
-    clock::chart(&values, (0.0, 480.0))
+    let parts = values.map(|v| v as f32);
+    let shares = glass::centres(&parts, HOLE, Some(chosen))
         .into_iter()
         .enumerate()
-        .map(|(i, (path, x, y))| {
+        .map(|(i, (x, y))| {
             // Only the large slices have room for the name; the list has all of them.
-            let fits = percents[i] >= 7;
+            let fits = percents[i] >= 5;
             Share {
                 label: MONTHS[i].chars().take(3).collect::<String>().into(),
                 value: amount(&work[i]).into(),
+                tasks: work[i].tasks.to_string().into(),
+                steps: work[i].steps.to_string().into(),
                 hours: time(work[i].minutes).into(),
                 percent: format!("{}%", percents[i]).into(),
-                path: path.into(),
+                part: parts[i],
                 x: if fits { x } else { -1.0 },
                 y: if fits { y } else { -1.0 },
             }
         })
-        .collect()
+        .collect();
+    let count = match metric {
+        3 => time(work[chosen].minutes),
+        _ => values[chosen].to_string(),
+    };
+    (shares, count)
+}
+
+/// Draws a wheel. The colours follow the slices; those with nothing are skipped.
+fn wheel(
+    shares: &ModelRc<Share>,
+    colors: &ModelRc<Color>,
+    side: i32,
+    hole: f32,
+    pop: i32,
+) -> Image {
+    let side = side.clamp(1, 2000) as u32;
+    let parts: Vec<_> = shares
+        .iter()
+        .zip(colors.iter())
+        .map(|(s, c)| (s.part, [c.red(), c.green(), c.blue()]))
+        .collect();
+    let pixels = glass::wheel(side as usize, &parts, hole, usize::try_from(pop).ok());
+    Image::from_rgba8_premultiplied(SharedPixelBuffer::clone_from_slice(&pixels, side, side))
+}
+
+pub fn draw_wheels(ui: &MainWindow) {
+    ui.global::<Stats>()
+        .on_wheel(|shares, colors, side, hole, pop| wheel(&shares, &colors, side, hole, pop));
 }
 
 /// The tags of a month, the one that takes the most time first.
-fn month_tags(y: &Year, metric: i32, month: usize) -> Vec<Meter> {
+fn month_tags(y: &Year, store: &Store, metric: i32, month: usize) -> Vec<Meter> {
     let mut list: Vec<(String, Work)> = y.months[month].tags[measure(metric)]
         .iter()
         .map(|(name, work)| (name.clone(), *work))
@@ -243,6 +277,11 @@ fn month_tags(y: &Year, metric: i32, month: usize) -> Vec<Meter> {
     let most = list.iter().map(|(_, w)| w.minutes).max().unwrap_or(0);
     list.into_iter()
         .map(|(name, w)| Meter {
+            color: if name.starts_with("Others (") {
+                Color::default()
+            } else {
+                view::rgb(store.color_of(&name))
+            },
             name: name.into(),
             detail: amount(&w).into(),
             hours: time(w.minutes).into(),
@@ -498,15 +537,18 @@ pub fn show(
     data.set_no_tasks(total == 0);
     data.set_done_percent(format!("{}%", stats::percents(&y.states)[0]).into());
     data.set_ring(view::model(ring(&y)));
-    data.set_tags(view::model(tags(&y)));
+    data.set_tags(view::model(tags(&y, store)));
     let (columns, note) = days(&y);
     data.set_days(view::model(columns));
     data.set_days_note(note.into());
     data.set_metric(metric);
     data.set_month(month as i32);
     let month = month.min(11);
-    data.set_months(view::model(months(&y, metric)));
-    data.set_month_tags(view::model(month_tags(&y, metric, month)));
+    let (shares, count) = months(&y, metric, month);
+    data.set_months_empty(shares.iter().all(|s| s.part == 0.0));
+    data.set_months(view::model(shares));
+    data.set_month_count(count.into());
+    data.set_month_tags(view::model(month_tags(&y, store, metric, month)));
     data.set_rankings(view::model(rankings(&y)));
     let (highlights, meters) = routines(&y);
     data.set_highlights(view::model(highlights));

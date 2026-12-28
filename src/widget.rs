@@ -1,8 +1,8 @@
 //! What the home screen widgets show, for Android and iOS. The drawings are made here, so
 //! that both phones match; Kotlin and Swift only put them on the screen.
 
-use crate::model::{Repeat, Store, Task, now};
-use crate::{filter, stats, storage, view, wrapped};
+use crate::model::{Repeat, Store, Task, fmt_hm, now};
+use crate::{filter, glass, stats, storage, view, wrapped};
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -10,7 +10,8 @@ use std::path::PathBuf;
 use tiny_skia::*;
 use ttf_parser::{Face, OutlineBuilder};
 
-const FONT: &[u8] = include_bytes!("../assets/Fredoka-Bold.ttf");
+const ROUND: &[u8] = include_bytes!("../assets/Fredoka-Bold.ttf");
+const SANS: &[u8] = include_bytes!("../assets/Inter-SemiBold.otf");
 /// Rows in the list widget. shortcut: the rest is only in the app, raise it if a list is longer.
 const ROWS: usize = 50;
 
@@ -51,13 +52,11 @@ enum What {
 struct Look {
     light: bool,
     bg: u32,
+    /// What is on the glass: a task, a day.
+    node: u32,
     text: u32,
     muted: u32,
-    warn: u32,
-    line: u32,
-    #[serde(skip)]
-    square: u32,
-    #[serde(skip)]
+    late: u32,
     accent: u32,
     #[serde(skip)]
     on_accent: u32,
@@ -65,45 +64,58 @@ struct Look {
 
 const DARK: Look = Look {
     light: false,
-    bg: 0xFF1C2E22,
-    text: 0xFFE3F0E3,
-    muted: 0xFFCFE0C9,
-    warn: 0xFFFFD0BD,
-    line: 0xFF7FB285,
-    square: 0xFF2D4534,
-    accent: 0xFF7FB285,
-    on_accent: 0xFF1C2E22,
+    bg: 0xFF0F2319,
+    node: 0xFF1E3127,
+    text: 0xFFEEF6EE,
+    muted: 0xFFB7CBB8,
+    late: 0xFFFF9C92,
+    accent: 0xFF8FC696,
+    on_accent: 0xFF122017,
 };
 const LIGHT: Look = Look {
     light: true,
-    bg: 0xFFCFE0C9,
+    bg: 0xFFE1EEE4,
+    node: 0xFFF3F9F5,
     text: 0xFF1C2E22,
-    muted: 0xFF2D4534,
-    warn: 0xFF7A2A0F,
-    line: 0xFF42634B,
-    square: 0xFFE3F0E3,
-    accent: 0xFF1C2E22,
-    on_accent: 0xFFE3F0E3,
+    muted: 0xFF40594A,
+    late: 0xFFA3170F,
+    accent: 0xFF1F5A3A,
+    on_accent: 0xFFFAFDFB,
 };
 
-/// The slices of the wheel (dark, light): eight greens as unlike one another as greens can be,
-/// also for readers with colour vision deficiency.
+/// The slices of the wheel (dark, light).
 const GREENS: [[u32; 8]; 2] = [
     [
-        0xFF7FB285, 0xFFABFE9E, 0xFF1C7F02, 0xFF648A79, 0xFFADD5C2, 0xFF7BD86C, 0xFF47A438,
-        0xFF2B795C,
+        0x8FC696, 0xC9F0D2, 0x3F9D63, 0x6B9C86, 0xA9D8C4, 0x5FD08A, 0x2F7D6B, 0xB7D58A,
     ],
     [
-        0xFF42634B, 0xFF002619, 0xFF3A982A, 0xFF0C4502, 0xFF587E6D, 0xFF2C7D1F, 0xFF185D0B,
-        0xFF2C5041,
+        0x3B8F61, 0x1F6243, 0x6CC287, 0x7FAE98, 0xA9D3BD, 0x2F7F7A, 0x8BB04A, 0x4F6F3F,
     ],
 ];
 
+/// `top` over `low`, with that opacity.
+fn blend(top: u32, low: u32, amount: f32) -> u32 {
+    [16, 8, 0].into_iter().fold(0xFF00_0000, |out, shift| {
+        let (a, b) = ((top >> shift & 0xFF) as f32, (low >> shift & 0xFF) as f32);
+        out | ((a * amount + b * (1.0 - amount)).round() as u32) << shift
+    })
+}
+
+fn fade(color: u32, alpha: f32) -> u32 {
+    color & 0xFF_FFFF | ((alpha * 255.0).round() as u32) << 24
+}
+
 impl Look {
     /// The green of a tag in the wheel, by its place in the alphabet, so that it stays the same.
-    fn green(&self, store: &Store, tag: &str) -> u32 {
+    fn green(&self, store: &Store, tag: &str) -> [u8; 3] {
         let place = filter::tags(store).iter().position(|t| t == tag);
-        GREENS[usize::from(self.light)][place.unwrap_or(0) % 8]
+        let [_, r, g, b] = GREENS[usize::from(self.light)][place.unwrap_or(0) % 8].to_be_bytes();
+        [r, g, b]
+    }
+
+    /// The glass of a widget, as in `drawable/card_dark.xml` and `card_light.xml`.
+    fn card(&self) -> u32 {
+        if self.light { 0xDBE2F0E5 } else { 0xD614261C }
     }
 
     /// A tag colour, as `Theme.tag` shows it.
@@ -179,8 +191,8 @@ fn answer(r: &Request, now: NaiveDateTime) -> Option<Vec<u8>> {
             let mut c = Canvas::new(r.w, r.h, r.scale)?;
             match r.what {
                 What::Ring => ring(&mut c, &store, now, look),
-                What::Week => week(&mut c, &store, now.date(), look),
-                What::Month => month(&mut c, &store, now.date(), look),
+                What::Week => week(&mut c, &store, now, look),
+                What::Month => month(&mut c, &store, now, look),
                 _ => number(&mut c, due_on(&store, now.date(), now.date()).len()),
             }
             c.map.encode_png().ok()
@@ -228,7 +240,7 @@ fn by_tag(store: &Store, today: NaiveDate) -> Vec<(&str, usize)> {
 /// The tasks by deadline. What was completed today keeps its place, so that it can be undone.
 fn rows(store: &Store, now: NaiveDateTime) -> Vec<Row> {
     let today = now.date();
-    let mut list: Vec<(Option<NaiveDateTime>, &Task)> = store
+    let mut list: Vec<(Option<NaiveDateTime>, Task, &Task)> = store
         .tasks
         .iter()
         .filter(|t| t.cancelled.is_none() && !t.series_over(today))
@@ -239,26 +251,27 @@ fn rows(store: &Store, now: NaiveDateTime) -> Vec<Row> {
                 done: None,
                 ..t.clone()
             };
-            (undone.deadline(now), t)
+            (undone.deadline(now), undone, t)
         })
         .collect();
-    list.sort_by_key(|(deadline, t)| (deadline.is_none(), *deadline, t.id));
+    list.sort_by_key(|(deadline, _, t)| (deadline.is_none(), *deadline, t.id));
     let look = if store.light { LIGHT } else { DARK };
     list.into_iter()
         .take(ROWS)
-        .map(|(deadline, t)| {
+        .map(|(deadline, undone, t)| {
             let done = t.own_done(&[], today);
+            let late = !done && deadline.is_some_and(|d| d < now);
             Row {
                 id: t.id,
                 title: t.name.clone(),
-                when: match deadline {
-                    Some(d) if t.repeat == Repeat::Anytime => view::day_name(d.date(), today),
-                    Some(d) => view::moment(d, today),
-                    None => "No deadline".into(),
+                when: view::when(&undone, now, None).unwrap_or_else(|| "No deadline".into()),
+                color: if late {
+                    look.late
+                } else {
+                    look.tag(store.color_of(t.primary_tag()))
                 },
-                color: look.tag(store.color_of(t.primary_tag())),
                 done,
-                late: !done && deadline.is_some_and(|d| d < now),
+                late,
             }
         })
         .collect()
@@ -373,17 +386,98 @@ impl Canvas {
         }
     }
 
-    fn dot(&mut self, x: f32, y: f32, r: f32, color: u32) {
-        self.fill(PathBuilder::from_circle(x, y, r), &paint(color));
+    /// Text at the height of `y`, by the middle of its capitals. `align`: where `x` is in the
+    /// text, from 0 (its start) to 1 (its end).
+    fn text(&mut self, text: &str, (x, y): (f32, f32), align: f32, size: f32, color: u32) {
+        self.fill(
+            letters(SANS, text, (x, y), align, size, TIGHT),
+            &paint(color),
+        );
     }
 
-    /// Text centred on (x, y), by the height of its capitals.
-    fn text(&mut self, text: &str, (x, y): (f32, f32), size: f32, color: u32) {
-        self.fill(letters(text, x, y, size), &paint(color));
+    /// The glass behind everything. No launcher blurs what is behind a widget, so it is only
+    /// tinted, and lets a little of the wallpaper through.
+    fn card(&mut self, look: Look) {
+        // The iPhone has its own background, with its own corners (see Widgets.swift).
+        if cfg!(target_os = "ios") {
+            return;
+        }
+        let (w, h) = (self.w, self.h);
+        let color = look.card();
+        self.fill(rounded(0.0, 0.0, w, h, CORNER), &paint(color));
+        let sheen = fade(0xFFFFFF, if look.light { 0.6 } else { 0.07 });
+        let sheen = shade((0.0, 0.0, sheen), (0.0, h * 0.38, fade(sheen, 0.0)));
+        self.fill(rounded(0.0, 0.0, w, h, CORNER), &sheen);
+        self.edge((0.0, 0.0, w, h), CORNER, look);
+    }
+
+    /// The edge of a piece of glass: bright at the top left, and it fades around.
+    fn edge(&mut self, (x, y, w, h): Area, r: f32, look: Look) {
+        let (lit, dim) = if look.light {
+            (0xFFFDFEFD, fade(look.accent, 0.14))
+        } else {
+            (fade(look.text, 0.4), fade(look.text, 0.13))
+        };
+        let light = shade((x, y, lit), (x + w * 0.15, y + h * 0.45, dim));
+        let path = rounded(x + 0.5, y + 0.5, w - 1.0, h - 1.0, r - 0.5);
+        self.stroke(path, &light, 1.0);
+    }
+
+    /// A task: glass in the colour of its tag.
+    fn piece(&mut self, (x, y, w, h): Area, r: f32, tint: u32, alpha: f32, look: Look) {
+        let r = r.min(w / 2.0).min(h / 2.0);
+        let body = blend(tint, look.node, 0.42);
+        let top = blend(
+            blend(tint, 0xFFFFFF, 0.6),
+            body,
+            if look.light { 0.45 } else { 1.0 },
+        );
+        let edge = shade(
+            (x, y, fade(top, alpha)),
+            (x, y + 3.0, fade(blend(tint, body, 0.4), alpha)),
+        );
+        self.fill(rounded(x, y, w, h, r), &edge);
+        let sheen = shade(
+            (x, y, fade(blend(0xFFFFFF, body, 0.16), alpha)),
+            (x, y + h * 0.6, fade(body, alpha)),
+        );
+        let inner = rounded(x + 0.8, y + 0.8, w - 1.6, h - 1.6, (r - 0.8).max(0.0));
+        self.fill(inner, &sheen);
+    }
+}
+
+/// (left, top, width, height)
+type Area = (f32, f32, f32, f32);
+
+const CORNER: f32 = 24.0;
+
+/// From one colour at a point to another at a second point.
+fn shade(from: (f32, f32, u32), to: (f32, f32, u32)) -> Paint<'static> {
+    let color = |argb: u32| {
+        let [a, r, g, b] = argb.to_be_bytes();
+        Color::from_rgba8(r, g, b, a)
+    };
+    let stops = vec![
+        GradientStop::new(0.0, color(from.2)),
+        GradientStop::new(1.0, color(to.2)),
+    ];
+    let points = (Point::from_xy(from.0, from.1), Point::from_xy(to.0, to.1));
+    Paint {
+        shader: LinearGradient::new(
+            points.0,
+            points.1,
+            stops,
+            SpreadMode::Pad,
+            Transform::identity(),
+        )
+        .unwrap_or(Shader::SolidColor(color(to.2))),
+        anti_alias: true,
+        ..Paint::default()
     }
 }
 
 fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
     // How far the handles of a Bézier curve sit from the corner of a circle.
     let k = r * 0.4477;
     let (x2, y2) = (x + w, y + h);
@@ -398,22 +492,6 @@ fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
     p.line_to(x, y + r);
     p.cubic_to(x, y + k, x + k, y, x + r, y);
     p.close();
-    p.finish()
-}
-
-/// An arc in turns (0 to 1), clockwise from the top.
-fn arc(x: f32, y: f32, r: f32, from: f32, to: f32) -> Option<Path> {
-    let steps = ((to - from) * 180.0).ceil().max(1.0);
-    let mut p = PathBuilder::new();
-    for i in 0..=steps as u32 {
-        let a = (from + (to - from) * i as f32 / steps) * std::f32::consts::TAU;
-        let (px, py) = (x + r * a.sin(), y - r * a.cos());
-        if i == 0 {
-            p.move_to(px, py);
-        } else {
-            p.line_to(px, py);
-        }
-    }
     p.finish()
 }
 
@@ -448,281 +526,426 @@ impl OutlineBuilder for Pen {
     }
 }
 
-/// The outline of the text. Only digits, "+" and initials are drawn; what the user writes
-/// goes to the phone as text, in its own font.
-fn letters(text: &str, x: f32, y: f32, size: f32) -> Option<Path> {
-    let face = Face::parse(FONT, 0).ok()?;
+/// Space added after each letter, for a size of 1: less than none, for the small text here.
+const TIGHT: f32 = -0.025;
+
+/// The outline of the text, with its middle height at `y`.
+fn letters(
+    font: &[u8],
+    text: &str,
+    (x, y): (f32, f32),
+    align: f32,
+    size: f32,
+    space: f32,
+) -> Option<Path> {
+    let face = Face::parse(font, 0).ok()?;
     let k = size / f32::from(face.units_per_em());
-    let glyphs: Vec<_> = text
-        .chars()
-        .filter_map(|c| face.glyph_index(c))
-        .map(|g| (g, f32::from(face.glyph_hor_advance(g).unwrap_or(0)) * k))
-        .collect();
-    let width: f32 = glyphs.iter().map(|g| g.1).sum();
     let capital = f32::from(face.capital_height().unwrap_or(700)) * k;
     let mut pen = Pen {
         path: PathBuilder::new(),
-        x: x - width / 2.0,
+        x: x - (width(&face, text, space) - space) * size * align,
         y: y + capital / 2.0,
         k,
     };
-    for (glyph, advance) in glyphs {
+    for glyph in text.chars().filter_map(|c| face.glyph_index(c)) {
         face.outline_glyph(glyph, &mut pen);
-        pen.x += advance;
+        pen.x += f32::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * k + space * size;
     }
     pen.path.finish()
 }
 
-/// 2×2: only the wheel, with one slice per tag.
-fn ring(c: &mut Canvas, store: &Store, now: NaiveDateTime, look: Look) {
-    let (x, y) = (c.w / 2.0, c.h / 2.0);
-    let size = c.w.min(c.h);
-    c.dot(x, y, size / 2.0, look.bg);
-    let (r, width) = (size * 0.35, size * 0.17);
-    let tags = by_tag(store, now.date());
-    let total: usize = tags.iter().map(|t| t.1).sum();
-    if tags.len() < 2 {
-        let color = tags.first().map_or(look.square, |t| look.green(store, t.0));
-        c.stroke(PathBuilder::from_circle(x, y, r), &paint(color), width);
-        return;
-    }
-    let mut from = 0.0;
-    for (tag, n) in tags {
-        let to = from + n as f32 / total as f32;
-        // Thin slices keep half of their size, however many there are.
-        let gap = (0.012_f32).min((to - from) / 2.0) / 2.0;
-        let slice = arc(x, y, r, from + gap, to - gap);
-        c.stroke(slice, &paint(look.green(store, tag)), width);
-        from = to;
-    }
+/// Width of the text, for a size of 1.
+fn width(face: &Face, text: &str, space: f32) -> f32 {
+    let glyphs = text.chars().filter_map(|c| face.glyph_index(c));
+    let advance = |g| f32::from(face.glyph_hor_advance(g).unwrap_or(0));
+    glyphs
+        .map(|g| advance(g) / f32::from(face.units_per_em()) + space)
+        .sum()
 }
 
-/// From one dot to the next, in radii.
-const DOT_STEP: f32 = 2.9;
-
-/// Columns and lines of dots of radius `r` that fit in the area.
-fn fit(w: f32, h: f32, r: f32) -> (usize, usize) {
-    let along = |room: f32| ((room - 2.0 * r) / (r * DOT_STEP)).max(0.0) as usize + 1;
-    (along(w), along(h))
-}
-
-/// As many dots as fit in the area, centred; the last place becomes a "+" if some are left out.
-fn dots(c: &mut Canvas, colors: &[u32], area: Area, r: f32, ink: u32) {
-    let (x, y, w, h) = area;
-    let step = r * DOT_STEP;
-    let (columns, lines) = fit(w, h, r);
-    let room = columns * lines;
-    let shown = colors.len().min(room);
-    let used = shown.div_ceil(columns);
-    let top = y + h / 2.0 - used.saturating_sub(1) as f32 * step / 2.0;
-    for (i, line) in colors[..shown].chunks(columns).enumerate() {
-        let left = x + w / 2.0 - (line.len() - 1) as f32 * step / 2.0;
-        for (j, &color) in line.iter().enumerate() {
-            let (x, y) = (left + j as f32 * step, top + i as f32 * step);
-            if i * columns + j + 1 < room || colors.len() <= room {
-                c.dot(x, y, r, color);
-                continue;
-            }
-            let arm = r * 1.1;
-            let mut plus = PathBuilder::new();
-            plus.move_to(x - arm, y);
-            plus.line_to(x + arm, y);
-            plus.move_to(x, y - arm);
-            plus.line_to(x, y + arm);
-            c.stroke(plus.finish(), &paint(ink), r * 0.8);
+/// The text in at most `lines` lines of that width (for a size of 1), with "…" if it does not
+/// fit. Nothing if the font lacks one of its characters: better the hour alone than gaps.
+fn wrap(text: &str, room: f32, lines: usize) -> Vec<String> {
+    let Ok(face) = Face::parse(SANS, 0) else {
+        return Vec::new();
+    };
+    if text.chars().any(|c| face.glyph_index(c).is_none()) {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match out.last_mut() {
+            Some(line) if out_of_room(&face, line, word, room) => out.push(word.into()),
+            Some(line) => *line += &format!(" {word}"),
+            None => out.push(word.into()),
         }
     }
+    let cut = out.len() > lines;
+    out.truncate(lines);
+    let last = out.len().saturating_sub(1);
+    for (i, line) in out.iter_mut().enumerate() {
+        if width(&face, line, TIGHT) > room || cut && i == last {
+            while !line.is_empty() && width(&face, &format!("{line}…"), TIGHT) > room {
+                line.pop();
+            }
+            line.truncate(line.trim_end().len());
+            line.push('…');
+        }
+    }
+    out
 }
 
-fn card(c: &mut Canvas, look: Look) {
-    let path = rounded(0.0, 0.0, c.w, c.h, 22.0_f32.min(c.h / 2.0));
-    c.fill(path, &paint(look.bg));
+fn out_of_room(face: &Face, line: &str, word: &str, room: f32) -> bool {
+    width(face, &format!("{line} {word}"), TIGHT) > room
+}
+
+/// 2×2: only the wheel, with one slice per tag.
+fn ring(c: &mut Canvas, store: &Store, now: NaiveDateTime, look: Look) {
+    let size = c.w.min(c.h);
+    let (x, y) = ((c.w - size) / 2.0, (c.h - size) / 2.0);
+    let r = size / 2.0;
+    c.fill(rounded(x, y, size, size, r), &paint(look.card()));
+    c.edge((x, y, size, size), r, look);
+    let parts: Vec<(f32, [u8; 3])> = by_tag(store, now.date())
+        .into_iter()
+        .map(|(tag, n)| (n as f32, look.green(store, tag)))
+        .collect();
+    const HOLE: f32 = 0.455;
+    let hole = size * 0.45 * HOLE;
+    if parts.is_empty() {
+        let track = PathBuilder::from_circle(x + r, y + r, (size * 0.45 + hole) / 2.0);
+        c.stroke(track, &paint(look.node), size * 0.45 - hole);
+        return;
+    }
+    let side = (size * c.scale.sx) as usize;
+    let pixels = glass::wheel(side, &parts, HOLE, None);
+    if let Some(wheel) = PixmapRef::from_bytes(&pixels, side as u32, side as u32) {
+        let (left, top) = ((x * c.scale.sx) as i32, (y * c.scale.sy) as i32);
+        let (plain, still) = (PixmapPaint::default(), Transform::identity());
+        c.map.draw_pixmap(left, top, wheel, &plain, still, None);
+    }
+    // A lens in the middle.
+    let lens = hole - size * 0.022;
+    let area = (x + r - lens, y + r - lens, 2.0 * lens, 2.0 * lens);
+    c.fill(
+        rounded(area.0, area.1, area.2, area.3, lens),
+        &paint(fade(look.node, 0.6)),
+    );
+    c.edge(area, lens, look);
 }
 
 fn initial(day: NaiveDate) -> &'static str {
     ["M", "T", "W", "T", "F", "S", "S"][day.weekday().num_days_from_monday() as usize]
 }
 
-/// (left, top, width, height)
-type Area = (f32, f32, f32, f32);
-
-/// Below this height, a day shows only its dots.
-const MINI: f32 = 27.0;
-
-/// How the days of a widget are drawn: all alike, so that they can be compared.
-struct Days {
-    w: f32,
-    h: f32,
-    /// Height of the letters of the sign; 0 if there is none.
-    sign: f32,
-    /// Radius of the dots.
-    dot: f32,
+/// A task as the calendars show it.
+struct Mark {
+    tint: u32,
+    name: String,
+    /// "09h00", or nothing when it can be done at any time.
+    hour: String,
+    done: bool,
 }
 
-impl Days {
-    /// `busiest`: the most tasks in one day. The dots are as large as that day allows.
-    fn new(w: f32, h: f32, busiest: usize) -> Days {
-        let sign = if h < MINI {
-            0.0
-        } else {
-            h.min(60.0) * 0.12 + 5.5
+/// What is to be done on a day or, on the days gone by, also what was done.
+fn marks(store: &Store, day: NaiveDate, now: NaiveDateTime, look: Look) -> Vec<Mark> {
+    let today = now.date();
+    let pending = due_on(store, day, today);
+    let done = store
+        .tasks
+        .iter()
+        .filter(|t| day < today && (t.done == Some(day) || t.history.contains(&day)))
+        .filter(|t| !pending.iter().any(|p| p.id == t.id));
+    let mark = |t: &Task, done: bool| {
+        let late = !done && !t.repeats() && t.deadline(now).is_some_and(|d| d < now);
+        // A task that began earlier has no hour of its own today.
+        let begins = t.repeats() || t.start.is_none_or(|s| s.date() == day);
+        let hour = t.segment(day).filter(|_| begins).map(|(from, to)| {
+            let due = t.repeat == Repeat::Never && t.start.is_none();
+            if due { to } else { from }
+        });
+        let color = look.tag(store.color_of(t.primary_tag()));
+        let mark = Mark {
+            tint: if late { look.late } else { color },
+            name: t.name.clone(),
+            hour: hour.map(fmt_hm).unwrap_or_default(),
+            done,
         };
-        let mut days = Days {
-            w,
-            h,
-            sign,
-            dot: 4.2,
-        };
-        let least = if h < MINI { 1.7 } else { 2.1 };
-        let (_, _, w, h) = days.room(0.0, 0.0);
-        while days.dot > least {
-            let (columns, lines) = fit(w, h, days.dot);
-            if columns * lines >= busiest {
-                break;
-            }
-            days.dot = (days.dot - 0.1).max(least);
-        }
-        days
-    }
-
-    /// Where the dots of a day go.
-    fn room(&self, x: f32, y: f32) -> Area {
-        let top = if self.sign > 0.0 {
-            6.0 + self.sign * 0.7
-        } else {
-            2.5
-        };
-        (x + 3.0, y + top, self.w - 6.0, self.h - top - 3.0)
-    }
-
-    /// A small sign in the corner and the dots below. Today is filled in.
-    fn draw(&self, c: &mut Canvas, (x, y): (f32, f32), sign: &str, day: &Day, look: Look) {
-        let (fill, ink) = if day.today {
-            (look.accent, look.on_accent)
-        } else {
-            (look.square, look.text)
-        };
-        let corner = self.w.min(self.h) * 0.24;
-        c.fill(rounded(x, y, self.w, self.h, corner), &paint(fill));
-        if self.sign > 0.0
-            && let Some(path) = letters(sign, 0.0, y + 4.5 + self.sign * 0.35, self.sign)
-        {
-            // Against the left side, whatever the width of the sign.
-            let left = Transform::from_translate(x + 4.5 - path.bounds().left(), 0.0);
-            c.fill(path.transform(left), &paint(ink));
-        }
-        let colors: Vec<u32> = if day.today {
-            vec![ink; day.colors.len()]
-        } else {
-            day.colors.iter().map(|&color| look.tag(color)).collect()
-        };
-        dots(c, &colors, self.room(x, y), self.dot, ink);
-    }
-}
-
-struct Day {
-    date: NaiveDate,
-    today: bool,
-    /// The tag colours of what is still to be done.
-    colors: Vec<u32>,
-}
-
-/// `n` days in a row, and the most tasks that one of them has.
-fn days(store: &Store, first: NaiveDate, n: u32, today: NaiveDate) -> (Vec<Day>, usize) {
-    let days: Vec<Day> = (0..n)
-        .map(|i| first + chrono::Days::new(u64::from(i)))
-        .map(|date| Day {
-            date,
-            today: date == today,
-            colors: due_on(store, date, today)
-                .iter()
-                .map(|t| store.color_of(t.primary_tag()))
-                .collect(),
-        })
+        (hour.is_none(), hour, mark)
+    };
+    let mut all: Vec<_> = pending
+        .iter()
+        .map(|t| mark(t, false))
+        .chain(done.map(|t| mark(t, true)))
         .collect();
-    let busiest = days.iter().map(|d| d.colors.len()).max().unwrap_or(0);
-    (days, busiest)
+    all.sort_by_key(|m| (m.0, m.1));
+    all.into_iter().map(|m| m.2).collect()
 }
 
-/// 1×4: today and the next six days.
-fn week(c: &mut Canvas, store: &Store, today: NaiveDate, look: Look) {
-    const PAD: f32 = 7.0;
-    const GAP: f32 = 4.0;
-    card(c, look);
-    let (days, busiest) = days(store, today, 7, today);
-    let (w, h) = ((c.w - 2.0 * PAD - 6.0 * GAP) / 7.0, c.h - 2.0 * PAD);
-    let grid = Days::new(w, h, busiest);
-    for (i, day) in days.iter().enumerate() {
-        let x = PAD + i as f32 * (w + GAP);
-        grid.draw(c, (x, PAD), initial(day.date), day, look);
+/// 1×4: today and the next six days, a piece of glass for each task. Small, only its colour
+/// and its hour; taller, its name too.
+fn week(c: &mut Canvas, store: &Store, now: NaiveDateTime, look: Look) {
+    let s = (c.w / 554.0).min(c.h / 125.0).clamp(0.55, 1.1);
+    let (pad, between, gap, font) = (11.0 * s, 7.0 * s, 5.0 * s, 15.0 * s);
+    let named = c.h >= 180.0;
+    c.card(look);
+    // Today is almost twice as wide as the others.
+    const TODAY: f32 = 1.95;
+    let one = (c.w - 2.0 * pad - 6.0 * between) / (6.0 + TODAY);
+    let top = pad + 28.0 * s;
+    let tall = c.h - top - pad;
+    let mut x = pad;
+    for i in 0..7 {
+        let day = now.date() + chrono::Days::new(i);
+        let w = if i == 0 { one * TODAY } else { one };
+        let y = pad + 11.0 * s;
+        let number = day.day().to_string();
+        let edge = x + w - 4.0 * s;
+        if i == 0 {
+            c.text("Today", (x + 4.0 * s, y), 0.0, font, look.text);
+            let pill = (x + w - 28.0 * s, y - 11.0 * s, 28.0 * s, 22.0 * s);
+            c.fill(
+                rounded(pill.0, pill.1, pill.2, pill.3, 11.0 * s),
+                &paint(look.accent),
+            );
+            c.text(
+                &number,
+                (pill.0 + pill.2 / 2.0, y),
+                0.5,
+                font,
+                look.on_accent,
+            );
+        } else {
+            c.text(initial(day), (x + 4.0 * s, y), 0.0, font, look.muted);
+            c.text(&number, (edge, y), 1.0, font, look.text);
+        }
+
+        let marks = marks(store, day, now, look);
+        // Small, today has two columns.
+        let columns = if i == 0 && !named && marks.len() > 1 {
+            2
+        } else {
+            1
+        };
+        let least = if named { 34.0 } else { 19.0 } * s;
+        let lines = (((tall + gap) / (least + gap)) as usize).max(1);
+        let room = lines * columns;
+        let shown = marks.len().min(room);
+        let rows = shown.div_ceil(columns).max(1);
+        // Beside the others, what has an hour takes more height when there are names to read.
+        let weight = |m: &Mark| {
+            if named && i > 0 && !m.hour.is_empty() {
+                1.7
+            } else {
+                1.0
+            }
+        };
+        let total: f32 = marks[..shown].iter().step_by(columns).map(weight).sum();
+        let unit = (tall - (rows - 1) as f32 * gap) / total.max(1.0);
+        let mut y = top;
+        for (k, m) in marks[..shown].iter().enumerate() {
+            let h = unit * weight(m);
+            // The last one, without a neighbour, takes both columns.
+            let alone = columns == 1 || k + 1 == shown && k % 2 == 0;
+            let wide = if alone { w } else { (w - gap) / 2.0 };
+            let left = x + (k % columns) as f32 * (wide + gap);
+            c.piece((left, y, wide, h), 11.0 * s, m.tint, 1.0, look);
+            let middle = (left + wide / 2.0, y + h / 2.0);
+            if k + 1 == room && marks.len() > room {
+                let rest = format!("+{}", marks.len() - room + 1);
+                c.text(&rest, middle, 0.5, font, look.text);
+            } else if !named || h < 30.0 * s {
+                // An hour is almost three times as wide as its letters are high.
+                let font = font.min((wide - 6.0 * s) / 2.9);
+                c.text(&m.hour, middle, 0.5, font, look.text);
+            } else {
+                let font = if i == 0 { font } else { font * 0.92 };
+                name(c, m, (left, y, wide, h), font, look);
+            }
+            if k % columns == columns - 1 || alone {
+                y += h + gap;
+            }
+        }
+        x += w + between;
     }
 }
 
-/// 2×4: the month, from the 1st, with seven days to a line.
-fn month(c: &mut Canvas, store: &Store, today: NaiveDate, look: Look) {
-    const PAD: f32 = 7.0;
-    const GAP: f32 = 3.0;
-    const TOP: f32 = 10.0;
-    card(c, look);
+/// The name of a task at the top of its piece of glass, and its hour at the bottom.
+fn name(c: &mut Canvas, m: &Mark, (x, y, w, h): Area, font: f32, look: Look) {
+    let (side, line) = (font * 0.4, font * 1.15);
+    let hour = if m.hour.is_empty() { 0.0 } else { line };
+    let lines = ((h - 2.0 * side - hour) / line) as usize;
+    let lines = wrap(&m.name, (w - 2.0 * side) / font, lines.max(1));
+    for (i, text) in lines.iter().enumerate() {
+        let at = (x + side, y + side + (i as f32 + 0.5) * line);
+        c.text(text, at, 0.0, font, look.text);
+    }
+    let at = (x + side, y + h - side - line / 2.0);
+    c.text(&m.hour, at, 0.0, font * 0.95, fade(look.text, 0.85));
+}
+
+/// 2×4: the month, from the 1st, with seven days to a line. The days gone by lose their frame
+/// and show, fainter, what was done.
+fn month(c: &mut Canvas, store: &Store, now: NaiveDateTime, look: Look) {
+    let today = now.date();
     let first = view::first_of_month(today);
-    let (days, busiest) = days(store, first, month_days(first), today);
-    let lines = days.len().div_ceil(7) as f32;
-    let w = (c.w - 2.0 * PAD - 6.0 * GAP) / 7.0;
-    let h = (c.h - 2.0 * PAD - TOP - (lines - 1.0) * GAP) / lines;
-    let grid = Days::new(w, h, busiest);
-    for (i, day) in days.iter().enumerate() {
-        let x = PAD + (i % 7) as f32 * (w + GAP);
+    let days = month_days(first);
+    let lines = days.div_ceil(7) as f32;
+    let s = (c.w / 554.0).min(c.h / 320.0).clamp(0.5, 1.1);
+    let (pad, gap, head) = (12.0 * s, 6.0 * s, 18.0 * s);
+    c.card(look);
+    let w = (c.w - 2.0 * pad - 6.0 * gap) / 7.0;
+    let h = (c.h - 2.0 * pad - head - lines * gap) / lines;
+    for i in 0..days {
+        let day = first + chrono::Days::new(u64::from(i));
+        let x = pad + (i % 7) as f32 * (w + gap);
         if i < 7 {
             // Every column is one weekday, which changes with the month.
-            let place = (x + w / 2.0, PAD + TOP / 2.0 - 1.0);
-            c.text(initial(day.date), place, 8.0, look.muted);
+            let at = (x + w / 2.0, pad + head / 2.0);
+            c.text(initial(day), at, 0.5, 12.5 * s, look.muted);
         }
-        let y = PAD + TOP + (i / 7) as f32 * (h + GAP);
-        grid.draw(c, (x, y), &(i + 1).to_string(), day, look);
+        let y = pad + head + gap + (i / 7) as f32 * (h + gap);
+        let marks = marks(store, day, now, look);
+        let over = day < today && marks.iter().all(|m| m.done);
+        let r = 12.0 * s;
+        if day == today {
+            c.fill(rounded(x, y, w, h, r), &paint(fade(look.text, 0.14)));
+            c.stroke(
+                rounded(x + 0.6, y + 0.6, w - 1.2, h - 1.2, r),
+                &paint(look.accent),
+                1.2,
+            );
+        } else if !over {
+            let fill = if look.light {
+                fade(0xFFFFFF, 0.6)
+            } else {
+                fade(0xFFFFFF, 0.05)
+            };
+            c.fill(rounded(x, y, w, h, r), &paint(fill));
+            c.edge((x, y, w, h), r, look);
+        }
+        // The number, and below it a bar for each task, as long as there is height for both.
+        let side = 6.0 * s;
+        let font = (13.5 * s).min(h * 0.62);
+        let above = (20.0 * s).min(h * 0.8);
+        let bars = (h - side - above - gap).min(32.0 * s);
+        let beside = bars < 3.0;
+        let at = (x + side + 3.0 * s, y + 3.0 * s + above / 2.0);
+        if day == today {
+            let wide = if day.day() < 10 { above } else { above * 1.25 };
+            c.fill(
+                rounded(
+                    x + side - 1.0 * s,
+                    at.1 - above / 2.0,
+                    wide,
+                    above,
+                    above / 2.0,
+                ),
+                &paint(look.accent),
+            );
+            let at = (x + side - 1.0 * s + wide / 2.0, at.1);
+            c.text(&day.day().to_string(), at, 0.5, font, look.on_accent);
+        } else {
+            let ink = if over {
+                fade(look.muted, 0.75)
+            } else {
+                look.text
+            };
+            c.text(&day.day().to_string(), at, 0.0, font, ink);
+        }
+        // On a very low widget they go beside the number.
+        let area = if beside {
+            let left = x + side + 24.0 * s;
+            (left, y + h * 0.3, x + w - side - left, h * 0.4)
+        } else {
+            (x + side, y + above + gap, w - 2.0 * side, bars)
+        };
+        row_of(c, &marks, area, s, look);
     }
 }
 
-/// 1×1: how many tasks are left today, drawn like the C of the icon (`assets/icon.svg`).
+/// The tasks of a day side by side; the last place becomes a "+" if some are left out.
+fn row_of(c: &mut Canvas, marks: &[Mark], (x, y, w, h): Area, s: f32, look: Look) {
+    let gap = (3.0 * s).max(2.0);
+    let room = (((w + gap) / (6.0 * s + gap)) as usize).max(1);
+    let shown = marks.len().min(room);
+    let one = (w - shown.saturating_sub(1) as f32 * gap) / shown.max(1) as f32;
+    for (i, m) in marks[..shown].iter().enumerate() {
+        let left = x + i as f32 * (one + gap);
+        if i + 1 == room && marks.len() > room {
+            let at = (left + one / 2.0, y + h / 2.0);
+            c.text("+", at, 0.5, (15.0 * s).max(9.0), look.text);
+        } else {
+            let alpha = if m.done { 0.45 } else { 1.0 };
+            c.piece((left, y, one, h), 6.0 * s, m.tint, alpha, look);
+        }
+    }
+}
+
+/// 1×1: how many tasks are left today, in the glass of the icon (`assets/icon.svg`).
 fn number(c: &mut Canvas, n: usize) {
     let size = c.w.min(c.h);
     let (left, top) = ((c.w - size) / 2.0, (c.h - size) / 2.0);
-    let at = |x: f32, y: f32| Point::from_xy(left + x * size, top + y * size);
-    let color = |argb: u32| {
-        let [a, r, g, b] = argb.to_be_bytes();
-        Color::from_rgba8(r, g, b, a)
-    };
-    let shade = |from: (Point, u32), to: (Point, u32)| Paint {
-        shader: LinearGradient::new(
-            from.0,
-            to.0,
-            vec![
-                GradientStop::new(0.0, color(from.1)),
-                GradientStop::new(1.0, color(to.1)),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        )
-        .unwrap_or(Shader::SolidColor(color(from.1))),
-        anti_alias: true,
-        ..Paint::default()
-    };
-    let square = rounded(left, top, size, size, size * 0.233);
-    let background = shade((at(0.0, 0.0), 0xFF3F5746), (at(0.35, 1.0), 0xFF1C2E22));
-    c.fill(square, &background);
+    let at = |x: f32, y: f32, color: u32| (left + x * size, top + y * size, color);
+    // The iPhone cuts the corners itself.
+    let corner = if cfg!(target_os = "ios") { 0.0 } else { 0.24 };
+    let square = || rounded(left, top, size, size, size * corner);
+    c.fill(
+        square(),
+        &shade(at(0.0, 0.0, 0xFF3F6B50), at(0.16, 0.55, 0xFF23402F)),
+    );
+    let low = shade(at(0.16, 0.55, 0x0014271C), at(0.3, 1.0, 0xFF14271C));
+    c.fill(square(), &low);
+    let (x, y, _) = at(0.62, 0.9, 0);
+    let glow = [(0.0, 107), (1.0, 0)]
+        .map(|(place, alpha)| GradientStop::new(place, Color::from_rgba8(0x5F, 0xD3, 0x9A, alpha)));
+    let centre = Point::from_xy(x, y);
+    if let Some(shader) = RadialGradient::new(
+        centre,
+        0.0,
+        centre,
+        size * 0.7,
+        glow.to_vec(),
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        let glow = Paint {
+            shader,
+            anti_alias: true,
+            ..Paint::default()
+        };
+        c.fill(square(), &glow);
+    }
+    let rim = shade(at(0.0, 0.0, 0x99FFFFFF), at(0.5, 0.5, 0x10FFFFFF));
+    let line = size * 0.006;
+    let inside = rounded(
+        left + line / 2.0,
+        top + line / 2.0,
+        size - line,
+        size - line,
+        size * corner,
+    );
+    c.stroke(inside, &rim, line);
 
     let text = if n > 99 { "99+".into() } else { n.to_string() };
-    let height = [0.74, 0.62, 0.42][text.len().min(3) - 1] * size;
-    let (x, y) = (left + size / 2.0, top + size / 2.0);
-    // The soft shadow, the dark edge and the light face, all shifted as in the icon.
-    for spread in [0.10, 0.07, 0.04, 0.015] {
-        let shadow = letters(&text, x + 0.012 * size, y + 0.035 * size, height);
-        c.stroke(shadow, &paint(0x1A0A140D), spread * size);
+    let height = [0.69, 0.52, 0.375][text.len().min(3) - 1] * size;
+    let digits = |dx: f32, dy: f32| {
+        let (x, y, _) = at(0.5 + dx, 0.5 + dy, 0);
+        letters(ROUND, &text, (x, y), 0.5, height, 0.05)
+    };
+    // The soft shadow, the tube of glass and the light on it, as in the icon.
+    for spread in [0.115, 0.085, 0.055, 0.03] {
+        c.stroke(digits(0.01, 0.035), &paint(0x2606120B), spread * size);
     }
-    let edge = letters(&text, x + 0.008 * size, y + 0.012 * size, height);
-    c.stroke(edge.clone(), &paint(0xFF42634B), 0.012 * size);
-    c.fill(edge, &paint(0xFF42634B));
-    let face = shade((at(0.23, 0.2), 0xFFCFE0C9), (at(0.74, 0.82), 0xFF7FB285));
-    c.fill(letters(&text, x, y, height), &face);
+    let body = shade(at(0.23, 0.18, 0xFFE2F2E3), at(0.72, 0.83, 0xFF74C596));
+    let white = shade(at(0.23, 0.18, 0xFFFFFFFF), at(0.72, 0.83, 0xB0E6FFF0));
+    c.stroke(digits(0.0, 0.0), &white, 0.036 * size);
+    c.stroke(digits(0.0, 0.0), &body, 0.024 * size);
+    c.fill(digits(0.0, 0.0), &body);
+    // Darker inside, off the light: it is what gives the tube its volume.
+    c.stroke(digits(0.004, 0.006), &paint(0x143F9468), 0.05 * size);
+    c.fill(digits(0.004, 0.006), &paint(0x303F9468));
+    c.stroke(digits(-0.004, -0.007), &paint(0x40FFFFFF), 0.009 * size);
 }
 
 // ---------------------------------------------------------------- doors to Kotlin and Swift
@@ -886,11 +1109,42 @@ mod tests {
     }
 
     #[test]
+    fn a_day_shows_what_is_left_and_what_was_done() {
+        let (mut s, now) = (sample(), at(23, 10));
+        let day = |s: &Store, day| -> Vec<(String, String, bool)> {
+            let marks = marks(s, at(day, 0).date(), now, DARK);
+            marks
+                .into_iter()
+                .map(|m| (m.name, m.hour, m.done))
+                .collect()
+        };
+        let one = |name: &str, hour: &str, done| (name.to_string(), hour.to_string(), done);
+        // What has an hour comes first; a daily task at any time has none.
+        let today = [one("Tonight", "20h00", false), one("Every day", "", false)];
+        assert_eq!(day(&s, 23), today);
+        assert_eq!(day(&s, 21), [one("Overdue", "09h00", false)]);
+        assert_eq!(marks(&s, at(21, 0).date(), now, DARK)[0].tint, DARK.late);
+        s.task_mut(2).unwrap().done = Some(at(22, 0).date());
+        assert_eq!(day(&s, 21), []);
+        assert_eq!(day(&s, 22), [one("Overdue", "", true)]);
+    }
+
+    #[test]
+    fn names_wrap_and_are_cut() {
+        assert_eq!(wrap("Call the bank", 100.0, 1), ["Call the bank"]);
+        assert_eq!(wrap("Call the bank", 4.5, 3), ["Call the", "bank"]);
+        let cut = wrap("Prepare the presentation", 6.0, 1);
+        assert!(cut.len() == 1 && cut[0].ends_with('…'), "{cut:?}");
+        // The font has no such letters: only the hour is shown.
+        assert!(wrap("電話 1", 100.0, 1).is_empty());
+        assert!(wrap("", 1.0, 1).is_empty());
+    }
+
+    #[test]
     fn colours_are_those_of_the_theme() {
         let theme = include_str!("../ui/theme.slint");
         for l in [DARK, LIGHT] {
-            let all = [l.bg, l.text, l.muted, l.warn, l.line];
-            for c in all.into_iter().chain([l.square, l.accent, l.on_accent]) {
+            for c in [l.bg, l.node, l.text, l.muted, l.late, l.accent, l.on_accent] {
                 let hex = format!("#{:06x}", c & 0xFF_FFFF);
                 assert!(theme.contains(&hex), "{hex}");
             }
@@ -920,6 +1174,7 @@ mod tests {
                 ("ring", 170.0, 200.0),
                 ("week", 250.0, 40.0),
                 ("week", 340.0, 90.0),
+                ("week", 388.0, 214.0),
                 ("month", 250.0, 110.0),
                 ("month", 340.0, 190.0),
                 ("month", 170.0, 400.0),
@@ -929,8 +1184,8 @@ mod tests {
                 let mut c = Canvas::new(w, h, 3.0).unwrap();
                 match name {
                     "ring" => ring(&mut c, &s, at(23, 10), look),
-                    "week" => week(&mut c, &s, at(23, 10).date(), look),
-                    "month" => month(&mut c, &s, at(23, 10).date(), look),
+                    "week" => week(&mut c, &s, at(23, 10), look),
+                    "month" => month(&mut c, &s, at(23, 10), look),
                     _ => number(&mut c, [2, 14, 120][(w as usize / 40 + light as usize) % 3]),
                 }
                 assert!(c.map.pixels().iter().any(|p| p.alpha() > 0), "{name}");
@@ -944,8 +1199,8 @@ mod tests {
         for (w, h, scale) in [(0.0, 0.0, 0.0), (1e9, 1.0, 4.0), (-5.0, f32::NAN, 1.0)] {
             if let Some(mut c) = Canvas::new(w, h, scale) {
                 ring(&mut c, &s, at(23, 10), DARK);
-                week(&mut c, &s, at(23, 10).date(), DARK);
-                month(&mut c, &s, at(23, 10).date(), DARK);
+                week(&mut c, &s, at(23, 10), DARK);
+                month(&mut c, &s, at(23, 10), DARK);
                 number(&mut c, 0);
             }
         }

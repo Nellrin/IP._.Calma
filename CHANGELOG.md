@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.8.0
+
+- A new look, in glass: panes with a lit edge, pill-shaped buttons, softer greens and the Inter typeface. The icon is new as well.
+- In the list, each task has a pane of its own, and the line takes the colour of every task it passes through. The steps stay inside the pane of their task.
+- The list is divided into more periods, each with its dates: overdue, today, tomorrow, the next 7 days, the next 3 weeks, the next month, and later. Dates are written out ("5 January", "Thursday").
+- The month shows the names of the tasks when there is room, the week shows blocks in the colours of the tags (as Today did), and the current time is marked in both.
+- In the editor, the fields and the steps have a pane each. A new step is written below the others, with its time beside it, and the buttons of a step are on the right.
+- Wrapped: the ring and the wheel of months are drawn in glass, with the chosen month standing out and its figure in the centre. The list of months has a column for the steps, and tags keep their own colours.
+- On phones, the bar of tabs always stays above the buttons or the gesture line of the system.
+- Widgets in glass. "Next 7 days" shows an area for each task, with its hour, and its name when the widget is made taller. "This month" also shows, fainter, what was done on past days.
+- Fixed: after a dialog was closed with Escape, the keyboard shortcuts did nothing until the next click.
+
 ## 2.7.0
 
 - Tasks start folded, and every step with sub-steps has its own arrow. The arrow and the count sit beside the name.

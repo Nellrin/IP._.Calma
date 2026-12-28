@@ -1,22 +1,24 @@
-// "Wrapped": the year in numbers, in shades of green only. The charts are drawings;
-// the values are always written beside them, so that nothing depends on colour.
-import { Theme, Title, Label } from "theme.slint";
-import { Segmented } from "widgets.slint";
-import { Stats, Share, Ranking } from "data.slint";
+// "Wrapped": the year in numbers. The charts are drawings; the values are always written
+// beside them, so that nothing depends on colour.
+import { Theme, Title, Label, Pane } from "theme.slint";
+import { Segmented, Dot } from "widgets.slint";
+import { Stats, Data, Share, Ranking } from "data.slint";
 import { Pages } from "calendar.slint";
 
-component Card inherits Rectangle {
+component Card inherits Pane {
     in property <string> title;
     in property <bool> fill;               // the content takes the height of its neighbours
-    background: Theme.surface;
-    border-radius: 14px;
+    in property <length> pad: 22px;
+    radius: 22px;
+    sheen: 60px;
     VerticalLayout {
-        padding: 14px;
-        spacing: 10px;
+        padding: root.pad;
+        spacing: 12px;
         alignment: root.fill ? stretch : start;
         if root.title != "": Title {
             text: root.title;
-            font-size: 17px;
+            font-size: 18px;
+            letter-spacing: -0.3px;
         }
 
         @children
@@ -26,119 +28,165 @@ component Card inherits Rectangle {
 component Swatch inherits VerticalLayout {
     in property <color> tint;
     alignment: center;
-    width: 12px;
+    width: 11px;
     Rectangle {
-        height: 12px;
-        border-radius: 3px;
+        height: 11px;
+        border-radius: 4px;
         background: root.tint;
     }
 }
 
-component Ring inherits Rectangle {
-    width: 210px;
-    height: 210px;
-    // A year without tasks: only the ring track remains.
-    if Stats.no-tasks: Rectangle {
-        width: parent.width * 0.96;
-        height: self.width;
-        x: (parent.width - self.width) / 2;
-        y: self.x;
-        border-radius: self.width / 2;
-        border-width: parent.width * 0.15;
-        border-color: Theme.bg;
+component Hair inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// A wheel of glass with something written in its hole. `size` is the wheel itself: the
+// picture is larger, to leave room for the shadow.
+component Wheel inherits Rectangle {
+    in property <length> size;
+    in property <[Share]> shares;
+    in property <[color]> tints;
+    in property <float> hole;
+    in property <int> pop: -1;
+    in property <bool> empty;
+    // In whole pixels, so that the picture is not resampled.
+    out property <length> side: round(size / 0.9 / 1phx) * 1phx;
+
+    width: size;
+    height: size;
+
+    // Nothing to show: only the track.
+    if root.empty: Rectangle {
+        border-radius: root.size / 2;
+        border-width: root.size / 2 * (1 - root.hole);
+        border-color: Theme.field;
     }
-    for share[i] in Stats.ring: Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
-        commands: share.path;
-        fill: Theme.state(i);
-        stroke-width: 0px;
+
+    if !root.empty: Image {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: root.side;
+        height: root.side;
+        source: Stats.wheel(root.shares, root.tints, round(root.side / 1phx), root.hole, root.pop);
     }
+
+    @children
+}
+
+component Ring inherits Wheel {
+    shares: Stats.ring;
+    tints: Data.light ? Theme.states-light : Theme.states-dark;
+    hole: 0.71;
+    empty: Stats.no-tasks;
     VerticalLayout {
         alignment: center;
         Title {
             text: Stats.done-percent;
-            font-size: 38px;
+            font-size: root.size / 5;
+            letter-spacing: -0.035 * self.font-size;
             horizontal-alignment: center;
         }
 
         Label {
-            text: "completed";
+            text: "of " + Stats.total;
             horizontal-alignment: center;
-        }
-
-        Label {
-            text: Stats.total;
-            horizontal-alignment: center;
-            font-size: 13px;
         }
     }
 }
 
 component Legend inherits VerticalLayout {
-    spacing: 8px;
     alignment: center;
-    for share[i] in Stats.ring: HorizontalLayout {
-        spacing: 8px;
-        Swatch {
-            tint: Theme.state(i);
-        }
+    for share[i] in Stats.ring: VerticalLayout {
+        if i > 0: Hair { }
+        HorizontalLayout {
+            height: 35px;
+            spacing: 12px;
+            Swatch {
+                tint: Theme.state(i);
+            }
 
-        Text {
-            text: share.label;
-            color: Theme.text;
-            horizontal-stretch: 1;
-            vertical-alignment: center;
-            overflow: elide;
-        }
+            Text {
+                text: share.label;
+                color: Theme.text;
+                font-size: 15px;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                overflow: elide;
+            }
 
-        Label {
-            text: share.value;
-            horizontal-alignment: right;
-        }
+            Label {
+                text: share.value;
+                font-size: 15px;
+                horizontal-alignment: right;
+            }
 
-        Text {
-            width: 40px;
-            text: share.percent;
-            color: Theme.text;
-            font-weight: 700;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+            Text {
+                width: 52px;
+                text: share.percent;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
         }
     }
 }
 
-component RingCard inherits Card {
-    in property <bool> narrow;
-
+component Persona inherits VerticalLayout {
+    in property <length> size;
+    alignment: center;
+    spacing: 8px;
     Title {
         text: Stats.persona;
-        font-size: 24px;
+        font-size: root.size;
+        letter-spacing: -0.03 * root.size;
         color: Theme.accent;
         wrap: word-wrap;
     }
 
     Label {
         text: Stats.persona-detail;
+        font-size: root.size < 30px ? 14px : 16px;
         wrap: word-wrap;
     }
+}
 
-    // Centred, with a short legend: the numbers stay close to the names.
+component RingCard inherits Card {
+    in property <bool> narrow;
+    property <length> inside: self.width - 2 * root.pad;
+    pad: narrow ? 20px : 30px;
+
+    // Who, how much and what, with the same space on both sides of the ring.
     if !root.narrow: HorizontalLayout {
-        alignment: center;
-        spacing: 48px;
-        Ring { }
+        padding-left: 4px;
+        padding-right: 10px;
+        alignment: space-between;
+        Persona {
+            width: clamp(root.inside * 0.3, 190px, 420px);
+            size: root.inside < 900px ? 26px : 34px;
+        }
+
+        Ring {
+            size: 228px;
+        }
 
         Legend {
-            width: 360px;
+            width: clamp(root.inside * 0.3, 210px, 420px);
         }
+    }
+
+    if root.narrow: Persona {
+        size: 26px;
     }
 
     if root.narrow: HorizontalLayout {
         alignment: center;
-        Ring { }
+        padding-bottom: 4px;
+        Ring {
+            size: 184px;
+        }
     }
 
     if root.narrow: Legend { }
@@ -151,7 +199,7 @@ component Bar inherits Rectangle {
     in property <color> tint;
     height: 8px;
     border-radius: 4px;
-    background: Theme.bg;
+    background: Theme.field;
 
     Rectangle {
         x: 0;
@@ -175,19 +223,19 @@ component TagsCard inherits Card {
         text: "There are no tasks in this year yet.";
     }
 
-    for tag[i] in Stats.tags: VerticalLayout {
-        spacing: 3px;
+    for tag in Stats.tags: VerticalLayout {
+        spacing: 5px;
         Text {
             text: tag.name;
             color: Theme.text;
-            font-weight: 700;
+            font-size: 15px;
+            font-weight: 600;
             overflow: elide;
         }
 
         Bar {
             value: tag.value;
-            // In list order; the sixth is "Others".
-            tint: Theme.state(i);
+            tint: tag.color.alpha == 0 ? Theme.line : Theme.tag(tag.color);
         }
 
         Label {
@@ -224,8 +272,9 @@ component DaysCard inherits Card {
                 y: chart.height - 22px - self.height;
                 width: parent.width;
                 height: max(3px, chart.tall * day.height);
-                border-radius: 4px;
-                background: day.best ? Theme.accent : Theme.line.with-alpha(0.5);
+                border-radius: min(7px, self.height / 2);
+                background: @linear-gradient(180deg, self.tint.mix(#ffffff, 0.75) 0%, self.tint 100% * min(1, 26px / self.height));
+                property <color> tint: Theme.accent.mix(Theme.surface, day.best ? 1 : 0.45);
             }
 
             Label {
@@ -244,64 +293,21 @@ component DaysCard inherits Card {
     }
 }
 
-component Pie inherits Rectangle {
-    in property <length> size: 210px;
-    width: size;
-    height: size;
-
-    // No data: a faded disc in place of the pie.
-    Rectangle {
-        width: parent.width * 0.96;
-        height: self.width;
-        x: (parent.width - self.width) / 2;
-        y: self.x;
-        border-radius: self.width / 2;
-        background: Theme.bg;
-    }
-
-    for share[i] in Stats.months: Path {
-        width: parent.width;
-        height: parent.height;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
-        commands: share.path;
-        fill: Theme.month(i);
-        stroke-width: 0px;
-    }
-
-    // The chosen month gets an outline. Slint shrinks the drawing by the stroke width,
-    // so the box grows by as much and the outline sits on the slice.
-    for share[i] in Stats.months: Path {
-        property <length> edge: 3px;
-        visible: i == Stats.month;
-        x: -edge / 2;
-        y: -edge / 2;
-        width: parent.width + edge;
-        height: parent.height + edge;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
-        commands: share.path;
-        fill: transparent;
-        stroke: Theme.text;
-        stroke-width: edge;
-    }
-
-    for share[i] in Stats.months: Text {
-        visible: share.x >= 0;
-        x: parent.width * share.x - self.width / 2;
-        y: parent.height * share.y - self.height / 2;
-        text: share.label;
-        color: Theme.month-ink(i);
-        font-size: max(11px, root.size * 0.046);
-        font-weight: 700;
-    }
-}
-
 export global Months {
     out property <[string]> names: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    // The three figures of a month line up with the headings above them.
-    out property <length> hours: 74px;
-    out property <length> share: 44px;
+    // The figures of a month line up with the headings above them.
+    out property <length> count: 50px;
+    out property <length> hours: 66px;
+    out property <length> share: 50px;
+}
+
+component Figure inherits Text {
+    in property <bool> strong;
+    color: Theme.text;
+    font-size: 15px;
+    font-weight: strong ? 600 : 400;
+    horizontal-alignment: right;
+    vertical-alignment: center;
 }
 
 component MonthRow inherits Rectangle {
@@ -310,9 +316,9 @@ component MonthRow inherits Rectangle {
     in property <bool> short;              // no room for the whole name
     property <bool> chosen: month == Stats.month;
 
-    height: 32px;
-    border-radius: 8px;
-    background: chosen || touch.has-hover ? Theme.bg : transparent;
+    height: 33px;
+    border-radius: 9px;
+    background: chosen ? Theme.surface2 : touch.has-hover ? Theme.field : transparent;
     border-width: keys.has-focus ? 2px : 0px;
     border-color: Theme.text;
 
@@ -323,43 +329,43 @@ component MonthRow inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 8px;
+        padding-left: 10px;
+        padding-right: 10px;
         Swatch {
-            tint: Theme.month(root.month);
+            tint: Theme.months[root.month];
         }
 
-        Text {
-            width: root.short ? 34px : 84px;
-            text: root.short ? root.share.label : Months.names[root.month];
-            color: Theme.text;
-            font-weight: root.chosen ? 700 : 400;
-            vertical-alignment: center;
+        Figure {
+            width: root.short ? 46px : 104px;
+            text: "  " + (root.short ? root.share.label : Months.names[root.month]);
+            strong: root.chosen;
+            horizontal-alignment: left;
         }
 
-        Label {
-            text: root.share.value;
-            horizontal-stretch: 1;
-            horizontal-alignment: right;
-            overflow: elide;
+        Rectangle { }
+
+        Figure {
+            width: Months.count;
+            text: root.share.tasks;
+            strong: root.chosen;
         }
 
-        Text {
+        Figure {
+            width: Months.count;
+            text: root.share.steps;
+            strong: root.chosen;
+        }
+
+        Figure {
             width: Months.hours;
             text: root.share.hours;
-            color: Theme.text;
-            font-weight: 700;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+            strong: root.chosen;
         }
 
-        Text {
+        Figure {
             width: Months.share;
             text: root.share.percent;
-            color: Theme.text;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+            strong: root.chosen;
         }
     }
 
@@ -384,27 +390,21 @@ component MonthRow inherits Rectangle {
 
 component MonthList inherits VerticalLayout {
     in property <bool> short;
-    spacing: 2px;
     alignment: start;
     HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 8px;
+        height: 26px;
+        padding-left: 10px;
+        padding-right: 10px;
         Label {
-            text: "Tasks and steps";
+            text: root.short ? "" : "Month";
+            font-size: 12.5px;
             horizontal-stretch: 1;
-            horizontal-alignment: right;
         }
 
-        Label {
-            width: Months.hours;
-            text: "Hours";
-            horizontal-alignment: right;
-        }
-
-        Label {
-            width: Months.share;
-            text: "Share";
+        for head[i] in ["Tasks", "Steps", "Hours", "Share"]: Label {
+            width: i < 2 ? Months.count : i == 2 ? Months.hours : Months.share;
+            text: head;
+            font-size: 12.5px;
             horizontal-alignment: right;
         }
     }
@@ -419,8 +419,8 @@ component MonthList inherits VerticalLayout {
 // The tags of the chosen month, the one that takes the most time first.
 component MonthTags inherits VerticalLayout {
     property <Share> share: Stats.months[Stats.month];
-    spacing: 9px;
-    alignment: start;
+    spacing: 18px;
+    alignment: center;
     VerticalLayout {
         spacing: 2px;
         Title {
@@ -438,13 +438,14 @@ component MonthTags inherits VerticalLayout {
     }
 
     for tag in Stats.month-tags: VerticalLayout {
-        spacing: 3px;
+        spacing: 7px;
         HorizontalLayout {
             spacing: 8px;
             Text {
                 text: tag.name;
                 color: Theme.text;
-                font-weight: 700;
+                font-size: 15px;
+                font-weight: 600;
                 horizontal-stretch: 1;
                 overflow: elide;
             }
@@ -454,80 +455,153 @@ component MonthTags inherits VerticalLayout {
             }
 
             Text {
-                width: Months.hours;
+                width: 56px;
                 text: tag.hours;
                 color: Theme.text;
-                font-weight: 700;
+                font-size: 15px;
+                font-weight: 600;
                 horizontal-alignment: right;
             }
         }
 
         Bar {
             value: tag.value;
-            tint: Theme.month(Stats.month);
+            tint: tag.color.alpha == 0 ? Theme.line : Theme.tag(tag.color);
         }
     }
 }
 
-component MonthsCard inherits Card {
-    title: "Month by month";
-    // The wheel beside the list, above it, or everything in one column.
-    property <bool> wide: self.width >= 1000px;
-    property <bool> two: self.width >= 700px;
-    property <length> pie: clamp(self.width * 0.24, 210px, 380px);
-
-    HorizontalLayout {
-        alignment: start;
-        Segmented {
-            width: min(root.width - 28px, 560px);
-            background: Theme.bg;
-            options: ["Created", "Done", "Overdue", "Time spent"];
-            selected: Stats.metric;
-            chosen(i) => {
-                Stats.set-metric(i);
-            }
-        }
+component MonthsWheel inherits Wheel {
+    shares: Stats.months;
+    tints: Theme.months;
+    hole: 0.4;                             // the same as in wrapped.rs
+    pop: Stats.month;
+    empty: Stats.months-empty;
+    for share[i] in Stats.months: Text {
+        visible: share.x >= 0 && !root.empty;
+        x: (parent.width - root.side) / 2 + root.side * share.x - self.width / 2;
+        y: (parent.height - root.side) / 2 + root.side * share.y - self.height / 2;
+        text: share.label;
+        color: Theme.root-ink;
+        font-size: max(11px, root.size * 0.034);
+        font-weight: 600;
     }
 
-    if root.two: HorizontalLayout {
-        spacing: 36px;
-        padding-top: 4px;
-        if root.wide: VerticalLayout {
+    VerticalLayout {
+        alignment: center;
+        Title {
+            text: Stats.month-count;
+            font-size: root.size * 0.09;
+            letter-spacing: -0.03 * self.font-size;
+            horizontal-alignment: center;
+        }
+
+        Label {
+            text: "in " + Months.names[Stats.month];
+            font-size: max(11px, root.size * 0.034);
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component Metric inherits Segmented {
+    in property <bool> narrow;
+    quiet: true;
+    horizontal-stretch: narrow ? 1 : 0;
+    min-height: 38px;
+    pad: narrow ? 4px : 17px;
+    size: narrow ? 13.5px : 14px;
+    options: ["Created", "Done", "Overdue", "Time spent"];
+    selected: Stats.metric;
+    chosen(i) => {
+        Stats.set-metric(i);
+    }
+}
+
+component MonthsCard inherits Card {
+    // The wheel, the list and the tags side by side; the list below; or all in one column.
+    property <bool> wide: self.width >= 1060px;
+    property <bool> two: self.width >= 700px;
+    property <length> inside: self.width - 2 * root.pad;
+    pad: two ? 30px : 14px;
+
+    HorizontalLayout {
+        padding-left: root.two ? 4px : 6px;
+        Title {
+            text: "Month by month";
+            font-size: root.two ? 19px : 17px;
+            letter-spacing: -0.3px;
+            horizontal-stretch: 1;
+        }
+
+        if root.two: Metric { }
+    }
+
+    if !root.two: Metric {
+        narrow: true;
+    }
+
+    if root.wide: HorizontalLayout {
+        padding-top: 14px;
+        padding-bottom: 8px;
+        alignment: space-between;
+        VerticalLayout {
             alignment: center;
-            Pie {
-                size: root.pie;
+            MonthsWheel {
+                size: clamp(root.inside * 0.27, 280px, 440px);
             }
         }
 
-        VerticalLayout {
-            width: root.wide ? max(390px, (root.width - root.pie - 100px) / 2) : (root.width - 64px) / 2;
-            alignment: start;
-            spacing: 12px;
-            if !root.wide: HorizontalLayout {
-                alignment: center;
-                Pie { }
-            }
-
-            MonthList { }
+        MonthList {
+            width: clamp(root.inside * 0.34, 380px, 520px);
+            alignment: center;
         }
 
         MonthTags {
-            horizontal-stretch: 1;
+            width: clamp(root.inside * 0.27, 270px, 480px);
         }
     }
 
+    if root.two && !root.wide: VerticalLayout {
+        padding-top: 10px;
+        spacing: 24px;
+        HorizontalLayout {
+            spacing: 40px;
+            HorizontalLayout {
+                width: (root.inside - 40px) / 2;
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    MonthsWheel {
+                        size: 290px;
+                    }
+                }
+            }
+
+            MonthTags { }
+        }
+
+        MonthList { }
+    }
+
     if !root.two: VerticalLayout {
-        spacing: 14px;
+        padding-top: 10px;
+        spacing: 18px;
         HorizontalLayout {
             alignment: center;
-            Pie { }
+            MonthsWheel {
+                size: min(300px, root.inside - 20px);
+            }
         }
 
         MonthList {
             short: true;
         }
 
-        MonthTags { }
+        MonthTags {
+            padding-left: 10px;
+            padding-right: 10px;
+        }
     }
 }
 
@@ -551,7 +625,7 @@ component RoutinesCard inherits Card {
             Text {
                 text: fact.value;
                 color: Theme.text;
-                font-weight: 700;
+                font-weight: 600;
                 overflow: elide;
             }
         }
@@ -613,14 +687,14 @@ component RoutinesCard inherits Card {
 }
 
 component Tile inherits Rectangle {
-    background: Theme.bg;
-    border-radius: 10px;
+    background: Theme.field;
+    border-radius: 14px;
 }
 
 component RankingTile inherits Tile {
     in property <Ranking> ranking;
     VerticalLayout {
-        padding: 12px;
+        padding: 14px;
         spacing: 7px;
         alignment: start;
         Title {
@@ -645,7 +719,7 @@ component RankingTile inherits Tile {
                 Text {
                     text: item.name;
                     color: Theme.text;
-                    font-weight: 700;
+                    font-weight: 600;
                     horizontal-stretch: 1;
                     overflow: elide;
                 }
@@ -659,7 +733,7 @@ component RankingTile inherits Tile {
             Rectangle {
                 height: 4px;
                 border-radius: 2px;
-                background: Theme.surface;
+                background: Theme.field;
                 Rectangle {
                     x: 0;
                     width: max(4px, parent.width * item.value);
@@ -673,7 +747,7 @@ component RankingTile inherits Tile {
 
 component FactsCard inherits Card {
     title: "Fun facts";
-    property <length> inside: self.width - 28px;
+    property <length> inside: self.width - 2 * root.pad;
 
     if Stats.facts.length == 0: Label {
         text: "They appear once some tasks are done.";
@@ -695,7 +769,7 @@ component FactsCard inherits Card {
             height: 86px;
 
             VerticalLayout {
-                padding: 10px;
+                padding: 12px;
                 alignment: center;
                 Label {
                     text: fact.label;
@@ -734,7 +808,7 @@ export component WrappedView inherits Flickable {
     in property <bool> narrow;
     // Cards of similar height share a row; the largest ones take the whole width.
     property <int> beside: self.width >= 1160px ? 3 : self.width >= 760px ? 2 : 1;
-    property <length> column: (page.width - 2 * page.margin - (beside - 1) * 12px) / beside;
+    property <length> column: (page.width - 2 * page.margin - (beside - 1) * 14px) / beside;
 
     public function scroll-by(delta: length) {
         self.content-y = min(0px, max(self.height - self.content-height, self.content-y - delta));
@@ -743,19 +817,20 @@ export component WrappedView inherits Flickable {
     content-height: page.preferred-height;
 
     page := VerticalLayout {
-        property <length> margin: root.narrow ? 12px : 16px;
+        property <length> margin: root.narrow ? 12px : 20px;
         x: (root.width - self.width) / 2;
         y: 0;
         width: min(root.width, 2200px);
         padding: self.margin;
         padding-top: 4px;
-        spacing: 12px;
+        // On a phone, what is at the bottom fades out: the last card stays above that.
+        padding-bottom: root.narrow ? 24px : 20px;
+        spacing: root.narrow ? 12px : 14px;
         alignment: start;
 
         Pages {
             title: Stats.year;
-            title-size: 22px;
-            title-width: 84px;
+            title-width: 60px;
             previous: "Previous year";
             next: "Next year";
         }
@@ -772,7 +847,7 @@ export component WrappedView inherits Flickable {
         MonthsCard { }
 
         if root.beside > 1: HorizontalLayout {
-            spacing: 12px;
+            spacing: 14px;
             TagsCard {
                 width: root.column;
             }

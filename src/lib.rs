@@ -5,6 +5,7 @@ mod clock;
 #[cfg(test)]
 mod contrast;
 mod filter;
+mod glass;
 mod ics;
 mod import;
 mod model;

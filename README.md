@@ -8,7 +8,7 @@ Calma is a task list with a calendar and a yearly summary called Wrapped, drawn 
 |---|---|
 | ![The week view](docs/week.png) | ![Statistics for the year](docs/wrapped.png) |
 
-![Calma on a phone screen: tasks, today and Wrapped](docs/phone.png)
+![Calma on a phone screen: tasks, the month, the week and Wrapped](docs/phone.png)
 
 The code is licensed under [Apache-2.0](LICENSE). To continue the work, start with [Development](#development). The ideas that remain to be built are listed under [Future implementations](#future-implementations).
 
@@ -82,11 +82,11 @@ On Windows you need the Visual Studio Build Tools with the "Desktop development 
 
 ### Tasks and steps
 
-Tasks are ordered by the nearest deadline, or by tag. Tapping the circle completes a task and tapping its name opens it. On the timeline, each group has a mark; in deadline order, the background also alternates from one day or period to the next. Steps branch off the line, with one branch per level.
+Tasks are ordered by the nearest deadline, or by tag. Tapping the circle completes a task and tapping its name opens it. In deadline order, they are divided into overdue, today, tomorrow, the next 7 days, the next 3 weeks, the next month (up to the end of the following calendar month) and later, with the dates that each period covers. Each task has a pane of its own, and the line that joins them takes the colour of its first tag, or red when it is overdue. Steps branch off the line, with one branch per level.
 
 Every task starts folded. The arrow beside its name, with the number of steps done, unfolds it, and a step that has sub-steps has an arrow of its own. A completed step stays in its place, faded, until the whole task is completed; the task then moves to the Completed tab, where it is folded again. The app does not remember what was unfolded once it is closed.
 
-The square `+` button adds a step. Pointing at a step with the mouse shows buttons to delete it, edit it or add a sub-step (up to five levels below a step). Drag a step to reorder it, or drag it sideways to change its level. On a phone, tap a step to see the buttons, or press and hold it to drag.
+In the editor, a new step is written at the bottom of the list, with its time beside it. Pointing at a step with the mouse shows buttons to edit it, add a sub-step (up to five levels below a step), move it or delete it. Drag a step to reorder it, or drag it sideways to change its level. On a phone, tap a step to see the buttons, or press and hold it to drag.
 
 ### Time
 
@@ -102,7 +102,9 @@ A task can repeat daily, weekly, monthly or yearly, at a set time or at any time
 
 ### Calendar
 
-The month view shows up to three dots per day. The week and today run from 00h00 to 23h59 and scroll: the week opens an hour before its first task, and today an hour before the current time. In today's view, tasks that overlap share the width; in the week, each hour is tall enough for four names. Each task is a line that reaches up to its name, with a short stroke at the start time. Up to four lines sit side by side. The one that starts first is on the left; among those that start at the same time, the longest comes first, followed by the most recently created. A `+N` marker opens the list for the day. A name that would be illegible is not shown.
+The month shows the names of the tasks of each day, as many as its height allows, and a dot at the top right for those that can be done at any time. When the days are too small for names, every task is a dot. A `+N` marker counts the rest.
+
+The week and today run from 00h00 to 23h59 and scroll: the week opens an hour before its first task, and today an hour before the current time, which has a red line. Each task is a block in the colour of its tag. Up to four that overlap share the width. One that is too narrow for its name shows only its colour, and pressing it opens the task. The one that starts first is on the left; among those that start at the same time, the longest comes first, followed by the most recently created. A `+N` marker opens the list for the day.
 
 On a phone, a sideways swipe moves to the tab beside the current one. In a week that does not fit the screen, the grid moves first and the tab changes at its first or last day; a swipe on the title or on the names of the days always changes the tab.
 
@@ -121,7 +123,7 @@ The Wrapped tab shows the year in figures, with arrows to move to other years. I
 - Created: what was created in that month, and the time it requires.
 - Done: what was completed in that month. Each step counts apart from its task, in the month in which it was ticked, and unticking it takes its hours back. Completing a task adds only what its steps had not counted yet.
 - Overdue: what was not ready by a deadline in that month, whether or not it was completed later, and the repetitions missed.
-- Time spent: the same hours as Done, with the pie divided by time and not by number.
+- Time spent: the same hours as Done, with the wheel divided by time and not by number.
 
 Fun facts hold short figures (record day, streak, punctuality and so on) and six rankings of up to five places: the busiest and the freest months, the months with the most late finishes and with the most left undone, and the days of the week on which the most is completed and the most is late.
 
@@ -135,12 +137,12 @@ On Android, hold a finger on an empty part of the home screen, choose Widgets an
 |---|---|---|
 | Tasks by tag | 2×2 | a wheel of what is left to do, with one green slice per tag |
 | To-do list | 2×3, any height | the tasks by deadline; the circle ticks one, and touching it again undoes it |
-| Next 7 days | 4×1 | a dot for each task, starting with today |
-| This month | 4×2 | the same from the 1st of the month, with seven days to a line |
+| Next 7 days | 4×1, any height | an area for each task in the colour of its tag, with its hour, starting with today; from about 180 dp of height, its name too |
+| This month | 4×2, any height | an area for each task from the 1st of the month, with seven days to a line; on past days, what was done, fainter |
 | Tasks today | 1×1 | how many are left today |
 | From Wrapped | 2×2 | one of the good figures of the year, which changes through the day |
 
-A "+" means that more tasks exist than dots fit. In the smallest sizes, the days show only their dots. The widgets are redrawn when you leave the app, after a tick, and once an hour.
+A "+" means that more tasks exist than fit. No launcher blurs the wallpaper behind a widget, so the glass is only tinted. The widgets are redrawn when you leave the app, after a tick, and once an hour.
 
 ### Theme and zero mode
 
@@ -244,7 +246,7 @@ This version is experimental: it is built by GitHub, on request, and has never r
 
 Exports and files to import go in the Calma folder of the Files app.
 
-iOS has no 1×1 or 4×1 widgets, and its widgets do not scroll. "Tasks today" is therefore a circle for the Lock Screen (or a small square), "Next 7 days" has the medium size, and the list shows only the tasks that fit.
+iOS has no 1×1 or 4×1 widgets, and its widgets do not scroll. "Tasks today" is therefore a circle for the Lock Screen (or a small square), "Next 7 days" has the medium and the large sizes, and the list shows only the tasks that fit.
 
 ## Development
 
@@ -310,7 +312,8 @@ The `Store` is the single source of truth. The screen is rebuilt from it, and on
 | `src/view.rs` | What each screen shows |
 | `src/stats.rs`, `src/wrapped.rs` | The figures and sentences of Wrapped |
 | `src/filter.rs` | Tag filter |
-| `src/clock.rs` | Geometry of the clock and the round charts |
+| `src/clock.rs` | Geometry of the clock |
+| `src/glass.rs` | The glass wheels, of Wrapped and of the widgets |
 | `src/storage.rs` | The data file: atomic writes, owner-only access, a single instance |
 | `src/import.rs`, `src/ics.rs` | Import (with limits) and `.ics` export |
 | `src/system.rs` | System folders and returning memory |
@@ -405,13 +408,13 @@ For a new view, add a value of `Data.view`, the tab and key in `ui/app.slint`, a
 ### Project rules
 
 - While idle, the app does nothing: no polling, continuous animations or repeating timers.
-- Rendering is done in software, without a GPU, so avoid heavy effects.
+- Rendering is done in software, without a GPU, so avoid heavy effects. The glass is made of gradients (`Pane` in `ui/theme.slint`); nothing is blurred.
 - `Cargo.lock` pins the `blocking` crate at 1.6.2, because 1.7.0 leaves a thread waking twice a second. Measure before upgrading it.
 - Data comes first: save atomically, never overwrite a file that was not read, and ask for confirmation before anything that destroys data.
 - Treat an imported file as hostile, with limits on sizes, counts and dates.
 - Whatever can be done with the mouse can also be done with the keyboard, and whatever can be clicked has a name for screen readers (`accessible-label`).
 - Colours come only from the palette in `ui/theme.slint` (the chart greens are the exception), and the light theme uses no black. `make test` checks the contrast.
-- All text is written in formal British English. Dates are written as `YYYY/MM/DD` and times as `07h00`.
+- All text is written in formal British English. Dates are typed as `YYYY/MM/DD`, the lists write them out ("5 January"), and times are written as `07h00`.
 - Add a dependency only if it saves a large amount of code, and then run `make licenses`.
 - Keep the Slint attribution in "Settings and about" (see [Licence](#licence)).
 
@@ -472,7 +475,7 @@ Keep a copy of `~/calma.keystore` somewhere other than this computer, and never 
 
    ```sh
    git switch main && git pull
-   git tag v2.7.0 && git push origin v2.7.0
+   git tag v2.8.0 && git push origin v2.8.0
    ```
 
 A tag that does not match `Cargo.toml` publishes nothing. Do not reuse a number: if a release turns out badly, publish the next one. In the meantime, you can mark the previous release as "latest" on the releases page (the installers follow it), bearing in mind that an old version discards the new fields of the file.
@@ -507,7 +510,7 @@ Dependabot proposes updates to the libraries and actions (weekly) and to the Doc
 
 The code of Calma is licensed under the [Apache License 2.0](LICENSE). You may use, change and distribute it, including in closed products. Anyone who distributes it, with or without changes, must include the licence, keep the notice in the [NOTICE](NOTICE) file (the credit to the author) and mark the files that were changed.
 
-Some parts have their own licences. Slint, the interface library, is used under its free [Royalty-free 2.0](https://slint.dev/terms-and-conditions) licence, which requires the attribution shown in "Settings and about" and does not cover embedded systems; GPL-3.0 and a paid licence are the alternatives. Fredoka Bold, the heading font, is licensed under the [OFL 1.1](assets/Fredoka-OFL.txt). The other libraries are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+Some parts have their own licences. Slint, the interface library, is used under its free [Royalty-free 2.0](https://slint.dev/terms-and-conditions) licence, which requires the attribution shown in "Settings and about" and does not cover embedded systems; GPL-3.0 and a paid licence are the alternatives. The fonts, Inter and (for the name of the app and the numbers of a widget) Fredoka Bold, are licensed under the OFL 1.1 ([Inter](assets/Inter-OFL.txt), [Fredoka](assets/Fredoka-OFL.txt)); both are reduced to the characters that Calma uses. The other libraries are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 This is a summary and does not constitute legal advice.
 

@@ -1,51 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- One piece of glass for each task, and the line that joins them in the colour of each one. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:minHeight="48dp"
-    android:orientation="horizontal">
-    <FrameLayout
-        android:layout_width="44dp"
-        android:layout_height="match_parent">
-        <LinearLayout
-            android:layout_width="2dp"
-            android:layout_height="match_parent"
-            android:layout_gravity="center_horizontal"
-            android:orientation="vertical">
-            <ImageView
-                android:id="@+id/above"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_marginBottom="13dp"
-                android:layout_weight="1" />
-            <ImageView
-                android:id="@+id/below"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_marginTop="13dp"
-                android:layout_weight="1" />
-        </LinearLayout>
-        <ImageView
-            android:id="@+id/tick"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:minHeight="48dp"
-            android:scaleType="center" />
-    </FrameLayout>
+    android:layout_height="wrap_content">
     <LinearLayout
-        android:layout_width="0dp"
+        android:id="@+id/pane"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical"
-        android:layout_weight="1"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/row_dark"
+        android:gravity="center_vertical"
+        android:minHeight="50dp"
         android:orientation="vertical"
-        android:paddingEnd="6dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp">
+        android:paddingStart="42dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="6dp">
         <TextView
             android:id="@+id/title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:maxLines="2"
             android:textSize="14sp" />
         <TextView
@@ -56,4 +32,43 @@
             android:maxLines="1"
             android:textSize="12sp" />
     </LinearLayout>
-</LinearLayout>
+    <ImageView
+        android:id="@+id/line"
+        android:layout_width="2dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="20dp"
+        android:importantForAccessibility="no" />
+    <!-- Between two tasks, the line already has the colour of the next one. -->
+    <ImageView
+        android:id="@+id/next"
+        android:layout_width="2dp"
+        android:layout_height="3dp"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="20dp"
+        android:importantForAccessibility="no" />
+    <FrameLayout
+        android:layout_width="42dp"
+        android:layout_height="match_parent"
+        android:layout_marginBottom="6dp">
+        <ImageView
+            android:id="@+id/hole"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/hole" />
+        <ImageView
+            android:id="@+id/tick"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:minHeight="50dp"
+            android:scaleType="center" />
+        <ImageView
+            android:id="@+id/check"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/check" />
+    </FrameLayout>
+</FrameLayout>

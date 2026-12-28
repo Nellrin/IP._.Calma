@@ -87,8 +87,9 @@ class Fact : Widget() {
         val look = fact.getJSONObject("look")
         return RemoteViews(context.packageName, R.layout.fact).apply {
             setInt(R.id.widget, "setBackgroundResource", card(look))
+            setInt(R.id.trophy, "setColorFilter", look.color("accent"))
             for ((view, name, color) in listOf(
-                Triple(R.id.label, "label", "muted"),
+                Triple(R.id.label, "label", "accent"),
                 Triple(R.id.value, "value", "text"),
                 Triple(R.id.detail, "detail", "muted"),
             )) {

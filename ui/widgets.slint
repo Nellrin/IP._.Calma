@@ -1,16 +1,48 @@
-import { Theme, Title, Label, Icon } from "theme.slint";
+import { Theme, Title, Label, Icon, Pane } from "theme.slint";
 
-// Text button. Works with mouse, touch, Tab + Enter/Space and screen readers.
+export component Dot inherits Rectangle {
+    in property <length> size;
+    in property <color> tint;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: tint;
+}
+
+// The accent as a lit pill: "New task", the tab in view.
+export component Lit inherits Rectangle {
+    in property <bool> pointed;            // under the pointer
+    in property <length> corner: self.height / 2;
+    property <color> tint: pointed ? Theme.accent.mix(Theme.text, 0.86) : Theme.accent;
+    border-radius: corner;
+    background: @linear-gradient(180deg, tint.mix(#ffffff, 0.48 + 0.30 * Theme.light) 0%, tint 55%);
+    Rectangle {
+        y: 1px;
+        height: parent.height - 1px;
+        border-radius: root.corner;
+        background: @linear-gradient(180deg, root.tint.mix(#ffffff, 0.70 + 0.12 * Theme.light) 0%, root.tint 60%);
+    }
+}
+
+// Button with text, an icon or both. Works with mouse, touch, Tab + Enter/Space and screen readers.
 export component Button inherits Rectangle {
     in property <string> text;
     in property <string> icon;
     in property <bool> primary;
     in property <bool> danger;
     in property <bool> selected;
+    in property <bool> quiet;              // when chosen, only lighter, without the accent
+    in property <bool> bare;               // inside a bar, which already has the glass
+    in property <bool> flat;               // beside a text box, which it looks like
+    in property <length> corner: self.height / 2;
+    in property <bool> raised;
     in property <string> label: text;
-    in property <length> pad: 16px;        // space on each side of the text
+    in property <length> pad: 18px;        // space on each side of the text
     in property <float> scale: 1;          // the header grows with the window
+    in property <length> size: 14px;
     callback clicked();
+
+    property <bool> lit: primary || (selected && !quiet);
 
     public function take-focus() {
         keys.focus();
@@ -20,15 +52,29 @@ export component Button inherits Rectangle {
     min-width: max(40px * scale, row.preferred-width);
     // Stretches only when the caller asks for it.
     horizontal-stretch: 0;
-    border-radius: 10px;
-    background: primary || selected ? Theme.accent : touch.has-hover ? Theme.surface2 : Theme.surface;
-    border-width: keys.has-focus ? 2px : 0px;
-    border-color: primary || selected ? Theme.on-accent : Theme.text;
+    vertical-stretch: 0;
 
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => {
         clicked();
+    }
+
+    if root.lit: Lit {
+        corner: root.corner;
+        pointed: touch.has-hover;
+    }
+
+    if !root.lit && !root.bare && !root.flat: Pane {
+        radius: root.corner;
+        tint: touch.has-hover || root.selected ? Theme.surface2 : Theme.glass;
+        sheen: 20px;
+        raised: root.raised;
+    }
+
+    if !root.lit && (root.bare || root.flat): Rectangle {
+        border-radius: root.corner;
+        background: root.selected || (root.flat && touch.has-hover) ? Theme.surface2 : root.flat || touch.has-hover ? Theme.field : transparent;
     }
 
     row := HorizontalLayout {
@@ -39,19 +85,25 @@ export component Button inherits Rectangle {
         if root.icon != "": VerticalLayout {
             alignment: center;
             Icon {
-                width: 18px * root.scale;
-                height: 18px * root.scale;
+                width: 19px * root.scale;
+                height: 19px * root.scale;
                 commands: root.icon;
-                tint: root.primary || root.selected ? Theme.on-accent : root.danger ? Theme.warn : Theme.text;
+                tint: root.lit ? Theme.on-accent : root.danger ? Theme.late : Theme.text;
             }
         }
         if root.text != "": Text {
             text: root.text;
-            color: root.primary || root.selected ? Theme.on-accent : root.danger ? Theme.warn : touch.has-hover ? Theme.text : Theme.muted;
-            font-size: 14px * root.scale;
-            font-weight: root.primary || root.selected ? 700 : 400;
+            color: root.lit ? Theme.on-accent : root.danger ? Theme.late : root.quiet && !root.selected ? Theme.muted : Theme.text;
+            font-size: root.size * root.scale;
+            font-weight: root.lit || root.selected ? 600 : root.quiet ? 400 : 500;
             vertical-alignment: center;
         }
+    }
+
+    if keys.has-focus: Rectangle {
+        border-radius: root.corner;
+        border-width: 2px;
+        border-color: root.lit ? Theme.on-accent : Theme.text;
     }
 
     touch := TouchArea {
@@ -73,26 +125,46 @@ export component Button inherits Rectangle {
     }
 }
 
+// Options in one bar of glass, with the chosen one lit.
 export component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> selected;
     in property <float> scale: 1;
+    in property <bool> quiet;
+    in property <bool> raised;
+    in property <length> size: 14px;
+    in property <length> inset: 3px;
+    in property <length> pad: 14px;        // beside each option
+    in property <bool> flat;               // among text boxes
     callback chosen(int);
 
-    // With little room per option, the text sits closer to the edges.
-    property <bool> squeezed: self.width / max(1, options.length) < 90px;
-    min-height: 44px * scale;
-    border-radius: 12px;
-    background: Theme.surface;
+    min-height: 40px * scale;
+    vertical-stretch: 0;
+
+    if root.flat: Rectangle {
+        border-radius: 13px;
+        background: Theme.field;
+    }
+
+    if !root.flat: Pane {
+        radius: self.height / 2;
+        tint: root.quiet ? Theme.surface : Theme.glass;
+        sheen: 20px;
+        raised: root.raised;
+    }
 
     HorizontalLayout {
-        padding: 2px;
-        spacing: 2px;
+        padding: root.inset;
         for option[i] in root.options: Button {
             text: option;
+            bare: true;
+            corner: root.flat ? 10px : self.height / 2;
+            quiet: root.quiet;
+            size: root.size;
             selected: i == root.selected;
             horizontal-stretch: 1;
-            pad: root.squeezed ? 4px : 16px;
+            min-height: 0px;
+            pad: root.pad;
             scale: root.scale;
             clicked => {
                 root.chosen(i);
@@ -204,21 +276,22 @@ export component Field inherits VerticalLayout {
         writing.take-focus();
     }
 
-    spacing: 4px;
+    spacing: 6px;
     if root.label != "": Label {
         text: root.label;
+        font-weight: 500;
     }
     Rectangle {
-        height: root.multiline ? 118px : 42px;
-        background: Theme.surface;
-        border-radius: 10px;
+        height: root.multiline ? 92px : 42px;
+        background: Theme.field;
+        border-radius: 12px;
         border-width: writing.has-focus ? 2px : 1px;
         border-color: writing.has-focus ? Theme.accent : Theme.border;
 
         writing := Writing {
-            x: 12px;
-            y: root.multiline ? 10px : 2px;
-            width: parent.width - (root.multiline ? 18px : 24px);
+            x: 14px;
+            y: root.multiline ? 11px : 2px;
+            width: parent.width - (root.multiline ? 20px : 28px);
             height: parent.height - 2 * self.y;
             label: root.label;
             hint: root.hint;
@@ -244,20 +317,18 @@ export component Modal inherits Rectangle {
         }
     }
 
-    card := Rectangle {
+    card := Pane {
+        radius: 24px;
+        sheen: 60px;
         width: min(root.card-width, root.width - 24px);
         height: min(body.preferred-height, root.height - 24px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
-        background: Theme.bg;
-        border-radius: 16px;
-        border-width: 1px;
-        border-color: Theme.border;
 
         TouchArea { }
 
         body := VerticalLayout {
-            padding: 16px;
+            padding: 18px;
             spacing: 12px;
             @children
         }

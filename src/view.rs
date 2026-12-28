@@ -2,9 +2,10 @@
 
 use crate::model::*;
 use crate::ui::{
-    AgendaItem, DayCell, HourLine, Row, StepRow, WeekBar, WeekChip, WeekDay, WeekMore,
+    AgendaItem, DayCell, DayMark, HourLine, Row, StepLine, StepRow, Tone, WeekBar, WeekChip,
+    WeekDay, WeekMore,
 };
-use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, Timelike};
+use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, Timelike};
 use slint::{Color, ModelRc, SharedString, VecModel};
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
@@ -53,17 +54,43 @@ pub fn first_of_month(d: NaiveDate) -> NaiveDate {
     d.with_day(1).unwrap_or(d)
 }
 
+/// "5 January"; with the year when the day is far away.
+fn long_date(d: NaiveDate, today: NaiveDate) -> String {
+    let month = MONTHS[d.month0() as usize];
+    if (d - today).num_days().abs() < 300 {
+        format!("{} {month}", d.day())
+    } else {
+        format!("{} {month} {}", d.day(), d.year())
+    }
+}
+
+/// "4 – 18 January", "28 December – 3 January" or, with `short` names, "28 Dec – 3 Jan".
+fn span(first: NaiveDate, last: NaiveDate, short: bool) -> String {
+    let name = |d: NaiveDate| {
+        let name = MONTHS[d.month0() as usize];
+        if short { &name[..3] } else { name }
+    };
+    if (first.year(), first.month()) == (last.year(), last.month()) {
+        format!("{} – {} {}", first.day(), last.day(), name(last))
+    } else {
+        format!(
+            "{} {} – {} {}",
+            first.day(),
+            name(first),
+            last.day(),
+            name(last)
+        )
+    }
+}
+
 pub fn day_name(d: NaiveDate, today: NaiveDate) -> String {
     match (d - today).num_days() {
         -1 => "Yesterday".into(),
         0 => "Today".into(),
         1 => "Tomorrow".into(),
-        _ => fmt_date(d),
+        2..=6 => d.format("%A").to_string(),
+        _ => long_date(d, today),
     }
-}
-
-pub fn moment(d: NaiveDateTime, today: NaiveDate) -> String {
-    format!("{} {}", day_name(d.date(), today), fmt_time(d.time()))
 }
 
 /// "daily", "weekly", "every 2 weeks"...
@@ -80,38 +107,56 @@ fn rhythm(t: &Task) -> String {
     }
 }
 
-/// "Today 14h00 – 15h00 · daily · home".
-fn meta(t: &Task, now: NaiveDateTime) -> String {
+/// "Today 14h00 – 15h00". The day is left out when it is `known`: that of the heading above.
+pub fn when(t: &Task, now: NaiveDateTime, known: Option<NaiveDate>) -> Option<String> {
     let today = now.date();
-    let mut parts = Vec::new();
+    let at = |d: NaiveDateTime| {
+        if known == Some(d.date()) {
+            fmt_time(d.time())
+        } else {
+            format!("{} {}", day_name(d.date(), today), fmt_time(d.time()))
+        }
+    };
     match t.repeat {
-        Repeat::At(at) => {
+        Repeat::At(time) => {
             let day = t.deadline(now).map_or(today, |d| d.date());
             let until = t.until.map(|u| format!(" – {}", fmt_time(u)));
-            parts.push(format!(
-                "{} {}{}",
-                day_name(day, today),
-                fmt_time(at),
-                until.unwrap_or_default()
-            ));
-            parts.push(rhythm(t));
+            Some(at(day.and_time(time)) + &until.unwrap_or_default())
         }
         Repeat::Anytime => {
+            let day = t.deadline(now)?.date();
+            (known != Some(day)).then(|| day_name(day, today))
+        }
+        Repeat::Never => match (t.start, t.end) {
+            (Some(s), Some(e)) if s.date() == e.date() => {
+                Some(format!("{} – {}", at(s), fmt_time(e.time())))
+            }
+            (Some(s), Some(e)) => Some(format!("{} → {}", at(s), at(e))),
+            (one, None) | (None, one) => one.map(at),
+        },
+    }
+}
+
+/// "Today 14h00 – 15h00 · daily · home".
+fn meta(t: &Task, now: NaiveDateTime, known: Option<NaiveDate>) -> String {
+    let mut parts: Vec<String> = when(t, now, known).into_iter().collect();
+    match (t.repeat, t.start, t.end) {
+        (Repeat::Never, None, Some(end)) => {
+            // "due yesterday 17h00", but "due Thursday 17h00".
+            let near = (end.date() - now.date()).num_days().abs() <= 1;
+            for p in &mut parts {
+                *p = format!("due {}", if near { p.to_lowercase() } else { p.clone() });
+            }
+        }
+        (Repeat::Never, ..) => {}
+        (Repeat::At(_), ..) => parts.push(rhythm(t)),
+        (Repeat::Anytime, ..) => {
             // Apart from daily tasks, the next date is what matters.
-            if t.every != Every::Day || t.interval > 1 {
-                parts.extend(t.deadline(now).map(|d| day_name(d.date(), today)));
+            if t.every == Every::Day && t.interval <= 1 {
+                parts.clear();
             }
             parts.push(format!("{}, any time", rhythm(t)));
         }
-        Repeat::Never => parts.extend(match (t.start, t.end) {
-            (Some(s), Some(e)) if s.date() == e.date() => {
-                Some(format!("{} – {}", moment(s, today), fmt_time(e.time())))
-            }
-            (Some(s), Some(e)) => Some(format!("{} → {}", moment(s, today), moment(e, today))),
-            (Some(s), None) => Some(moment(s, today)),
-            (None, Some(e)) => Some(format!("due {}", moment(e, today))),
-            (None, None) => None,
-        }),
     }
     if !t.tags.is_empty() {
         parts.push(t.tags.join(", "));
@@ -119,27 +164,37 @@ fn meta(t: &Task, now: NaiveDateTime) -> String {
     parts.join(" · ")
 }
 
-fn bucket(deadline: Option<NaiveDateTime>, now: NaiveDateTime) -> &'static str {
-    let Some(d) = deadline else {
-        return "No deadline";
+/// When a task is due, for its heading: the name of the period, its dates and, if it is one
+/// day, that day.
+fn period(
+    deadline: Option<NaiveDateTime>,
+    now: NaiveDateTime,
+) -> (&'static str, String, Option<NaiveDate>) {
+    let today = now.date();
+    let Some(due) = deadline else {
+        return ("No deadline", String::new(), None);
     };
-    if d < now {
-        return "Overdue";
+    if due < now {
+        return ("Overdue", String::new(), None);
     }
-    match (d.date() - now.date()).num_days() {
-        0 => "Today",
-        1 => "Tomorrow",
-        2..=6 => "Next 7 days",
-        _ => "Later",
-    }
-}
-
-fn header(title: &str, color: Color, late: bool) -> Row {
-    Row {
-        title: title.into(),
-        color,
-        late,
-        ..Row::default()
+    let day = |n| today + Days::new(n);
+    // The last day of next month.
+    let last = first_of_month(today) + Months::new(2) - Days::new(1);
+    match (due.date() - today).num_days() {
+        0 => ("Today", long_date(today, today), Some(today)),
+        1 => ("Tomorrow", long_date(day(1), today), Some(day(1))),
+        2..=6 => (
+            "Next 7 days",
+            format!("until {}", long_date(day(6), today)),
+            None,
+        ),
+        7..=21 => ("Next 3 weeks", span(day(7), day(21), false), None),
+        _ if due.date() <= last => ("Next month", span(day(22), last, false), None),
+        _ => (
+            "Later",
+            format!("from {}", long_date(last + Days::new(1), today)),
+            None,
+        ),
     }
 }
 
@@ -156,81 +211,114 @@ fn hours(t: &Task, path: &[usize], today: NaiveDate) -> (SharedString, SharedStr
     }
 }
 
-/// The row of a task (empty path) or of a step.
-fn node(t: &Task, path: &[usize], color: Color, today: NaiveDate) -> Row {
-    let step = t.step(path);
-    let (done, total) = t.progress(path, today);
-    let (hours, whole) = hours(t, path, today);
+/// How many steps below a node are done: "2 of 8", and as a fraction.
+fn progress(t: &Task, path: &[usize], today: NaiveDate) -> (SharedString, f32) {
+    match t.progress(path, today) {
+        (_, 0) => Default::default(),
+        (done, total) => (
+            format!("{done} of {total}").into(),
+            done as f32 / total as f32,
+        ),
+    }
+}
+
+fn tone(store: &Store, t: &Task, late: bool) -> Tone {
+    Tone {
+        color: task_color(store, t),
+        late,
+    }
+}
+
+fn header(title: &str, dates: String) -> Row {
     Row {
-        kind: if step.is_some() { 2 } else { 1 },
-        id: t.id as i32,
-        path: path_text(path),
-        depth: path.len() as i32,
-        title: step.map_or(t.name.as_str(), |s| s.title.as_str()).into(),
-        color,
-        done: t.is_done(path, today),
-        hours,
-        whole,
-        progress: if total > 0 {
-            format!("{done}/{total}").into()
-        } else {
-            SharedString::new()
+        heading: true,
+        title: title.into(),
+        meta: dates.into(),
+        tone: Tone {
+            late: title == "Overdue",
+            ..Tone::default()
         },
-        collapsed: true,
         ..Row::default()
     }
 }
 
-/// Adds what is unfolded below the last row, which is the node at `path`. With `whole`,
-/// unfolding the task shows every step at once.
+/// The row of a task, with the steps that are unfolded. With `whole`, unfolding the task
+/// shows every step at once.
+fn row(t: &Task, tone: Tone, open: &Open, today: NaiveDate, whole: bool) -> Row {
+    let (hours, total) = hours(t, &[], today);
+    let (progress, part) = progress(t, &[], today);
+    let mut steps = Vec::new();
+    let collapsed = !open.contains(&(t.id, Path::new()));
+    if !collapsed {
+        unfold(&mut steps, t, &mut Path::new(), open, today, whole);
+        for i in 1..steps.len() {
+            steps[i - 1].next = steps[i].depth;
+            steps[i].prev = steps[i - 1].depth;
+        }
+    }
+    Row {
+        id: t.id as i32,
+        title: t.name.as_str().into(),
+        tone,
+        done: t.is_done(&[], today),
+        hours,
+        whole: total,
+        progress,
+        part,
+        collapsed,
+        steps: model(steps),
+        ..Row::default()
+    }
+}
+
+/// The steps below the node at `path`, and those below each one that is unfolded.
 fn unfold(
-    rows: &mut Vec<Row>,
+    lines: &mut Vec<StepLine>,
     t: &Task,
     path: &mut Path,
     open: &Open,
     today: NaiveDate,
     whole: bool,
 ) {
-    if !(open.contains(&(t.id, path.clone())) || whole && !path.is_empty()) {
-        return;
-    }
-    let Some(head) = rows.last_mut() else { return };
-    head.collapsed = false;
-    let (color, late) = (head.color, head.late);
     let steps = t.step(path).map_or(&t.steps, |s| &s.steps);
-    for i in 0..steps.len() {
+    for (i, step) in steps.iter().enumerate() {
         path.push(i);
-        let mut row = node(t, path, color, today);
-        row.late = late;
-        if whole {
-            row.progress = SharedString::new();
+        let shown = whole || open.contains(&(t.id, path.clone()));
+        let (progress, part) = if whole {
+            Default::default()
+        } else {
+            progress(t, path, today)
+        };
+        lines.push(StepLine {
+            path: path_text(path),
+            title: step.title.as_str().into(),
+            done: t.is_done(path, today),
+            hours: hours(t, path, today).0,
+            progress,
+            part,
+            collapsed: !shown,
+            depth: path.len() as i32,
+            ..StepLine::default()
+        });
+        if shown {
+            unfold(lines, t, path, open, today, whole);
         }
-        rows.push(row);
-        unfold(rows, t, path, open, today, whole);
         path.pop();
     }
 }
 
-/// Which branches open and close at each row. With `by_day`, the groups are days and the
-/// background band alternates; grouped by tag, the background stays.
-fn layout(rows: &mut [Row], by_day: bool) {
-    let mut light = false;
-    let mut groups = 0;
-    for row in rows.iter_mut() {
-        if row.kind == 0 {
-            // "Overdue" starts on the light band, so that "Today" is always on the dark one.
-            light = by_day && if groups == 0 { row.late } else { !light };
-            groups += 1;
+/// The colours that the line meets above and below each row.
+fn thread(rows: &mut [Row]) {
+    for i in 0..rows.len() {
+        rows[i].below = rows[i].tone.clone();
+        if let Some(next) = rows.get(i + 1)
+            && (rows[i].heading || !next.heading)
+        {
+            rows[i].below = next.tone.clone();
         }
-        row.light = light;
-    }
-    for i in 1..rows.len() {
-        rows[i - 1].next = rows[i].depth;
-        rows[i].prev = rows[i - 1].depth;
-    }
-    for task in rows.chunk_by_mut(|_, next| next.depth > 0) {
-        let deepest = task.iter().map(|r| r.depth).max().unwrap_or(0);
-        task.iter_mut().for_each(|r| r.deepest = deepest);
+        if rows[i].heading && i > 0 {
+            rows[i].above = rows[i - 1].tone.clone();
+        }
     }
 }
 
@@ -266,31 +354,23 @@ pub fn timeline(
     let mut group = String::new();
     for t in &list {
         let deadline = t.deadline(now);
-        let color = rgb(store.color_of(t.primary_tag()));
-        let late = deadline.is_some_and(|d| d < now);
-        let title = if store.sort_by_tag {
-            t.primary_tag()
+        let (title, dates, known) = if store.sort_by_tag {
+            (t.primary_tag(), String::new(), None)
         } else {
-            bucket(deadline, now)
+            period(deadline, now)
         };
         if title != group {
             group = title.to_string();
-            let group_color = if store.sort_by_tag {
-                color
-            } else {
-                Color::default() // transparent: the interface uses the theme accent
-            };
-            rows.push(header(title, group_color, title == "Overdue"));
+            rows.push(header(title, dates));
         }
+        let tone = tone(store, t, deadline.is_some_and(|d| d < now));
         rows.push(Row {
-            meta: meta(t, now).into(),
+            meta: meta(t, now, known).into(),
             desc: t.desc.lines().next().unwrap_or_default().into(),
-            late,
-            ..node(t, &[], color, today)
+            ..row(t, tone, open, today, false)
         });
-        unfold(&mut rows, t, &mut Path::new(), open, today, false);
     }
-    layout(&mut rows, !store.sort_by_tag);
+    thread(&mut rows);
     (rows, list.len())
 }
 
@@ -310,19 +390,21 @@ pub fn completed(
 
     let mut rows = Vec::new();
     let mut group = None;
+    let ended = |word: &str, day: NaiveDate, t: &Task| {
+        let mut parts = vec![format!("{word} on {}", long_date(day, today))];
+        parts.extend(t.tags.iter().cloned());
+        SharedString::from(parts.join(" · "))
+    };
     for t in &list {
         let tag = t.primary_tag();
-        let color = rgb(store.color_of(tag));
         if group != Some(tag) {
             group = Some(tag);
-            rows.push(header(tag, color, false));
+            rows.push(header(tag, String::new()));
         }
-        let day = t.done.map(|d| format!("Completed on {}", fmt_date(d)));
         rows.push(Row {
-            meta: day.unwrap_or_default().into(),
-            ..node(t, &[], color, today)
+            meta: t.done.map(|d| ended("completed", d, t)).unwrap_or_default(),
+            ..row(t, tone(store, t, false), open, today, true)
         });
-        unfold(&mut rows, t, &mut Path::new(), open, today, true);
     }
     // At the end, newest first: the circle resumes the task.
     let mut dropped: Vec<(&Task, NaiveDate)> = store
@@ -332,20 +414,19 @@ pub fn completed(
         .collect();
     dropped.sort_by_key(|&(t, day)| (Reverse(day), t.id));
     if !dropped.is_empty() {
-        rows.push(header("Cancelled", Color::default(), false));
+        rows.push(header("Cancelled", String::new()));
     }
     for (t, day) in dropped {
         rows.push(Row {
-            kind: 1,
             id: t.id as i32,
             title: t.name.as_str().into(),
-            meta: format!("Cancelled on {}", fmt_date(day)).into(),
-            color: rgb(store.color_of(t.primary_tag())),
+            meta: ended("cancelled", day, t),
+            tone: tone(store, t, false),
             done: true,
             ..Row::default()
         });
     }
-    layout(&mut rows, false);
+    thread(&mut rows);
     (rows, list.len())
 }
 
@@ -359,47 +440,59 @@ fn done_on(t: &Task, day: NaiveDate, today: NaiveDate) -> bool {
     }
 }
 
-/// Colour of the dot or bar; faded if already done on that day.
-fn task_color(store: &Store, t: &Task, day: NaiveDate, today: NaiveDate) -> Color {
-    let color = rgb(store.color_of(t.primary_tag()));
-    if done_on(t, day, today) {
-        color.with_alpha(0.45)
-    } else {
-        color
-    }
+fn task_color(store: &Store, t: &Task) -> Color {
+    rgb(store.color_of(t.primary_tag()))
 }
 
 pub fn month_title(month: NaiveDate) -> String {
     format!("{} {}", MONTHS[month.month0() as usize], month.year())
 }
 
-/// The 6 weeks of a month. With `store`, each day gets its task dots.
+/// The 6 weeks of a month. With `store`, each day gets its tasks.
 pub fn month_cells(
     month: NaiveDate,
     picked: Option<NaiveDate>,
-    today: NaiveDate,
+    now: NaiveDateTime,
     store: Option<&Store>,
 ) -> Vec<DayCell> {
-    const DOTS: usize = 3;
+    // What the largest cell has room for; the rest is only counted.
+    const NAMES: usize = 6;
+    let today = now.date();
     let first = monday(first_of_month(month));
+    let mark = |store: &Store, t: &Task| {
+        let late = !t.repeats() && t.done.is_none() && t.deadline(now).is_some_and(|d| d < now);
+        tone(store, t, late)
+    };
     (0..42)
         .map(|i| {
             let day = first + Days::new(i);
-            let colors: Vec<Color> = store.map_or_else(Vec::new, |s| {
-                s.tasks
-                    .iter()
-                    .filter(|t| t.occurs_on(day))
-                    .map(|t| task_color(s, t, day, today))
-                    .collect()
-            });
+            let tasks = store.into_iter().flat_map(|s| s.tasks.iter());
+            let (mut free, mut named): (Vec<&Task>, Vec<&Task>) = tasks
+                .filter(|t| t.occurs_on(day))
+                .partition(|t| t.repeat == Repeat::Anytime);
+            named.sort_by_key(|t| (t.segment(day).map_or(u32::MAX, |s| s.0), t.id));
+            let total = free.len() + named.len();
+            named.truncate(NAMES);
+            free.truncate(NAMES);
             DayCell {
                 day: day.day().to_string().into(),
                 date: fmt_date(day).into(),
                 inside: day.month() == month.month(),
                 today: day == today,
                 picked: Some(day) == picked,
-                more: colors.len().saturating_sub(DOTS) as i32,
-                dots: model(colors.into_iter().take(DOTS).collect()),
+                total: total as i32,
+                marks: model(store.map_or_else(Vec::new, |s| {
+                    named
+                        .iter()
+                        .map(|t| DayMark {
+                            name: t.name.as_str().into(),
+                            tone: mark(s, t),
+                        })
+                        .collect()
+                })),
+                free: model(
+                    store.map_or_else(Vec::new, |s| free.iter().map(|t| mark(s, t)).collect()),
+                ),
             }
         })
         .collect()
@@ -445,7 +538,7 @@ pub fn agenda(store: &Store, day: NaiveDate, today: NaiveDate) -> Vec<AgendaItem
             id: t.id as i32,
             name: t.name.as_str().into(),
             when: day_hours(t, day).into(),
-            color: task_color(store, t, day, today),
+            color: task_color(store, t),
             done: done_on(t, day, today),
         })
         .collect()
@@ -466,19 +559,17 @@ pub struct Week {
     pub scroll_y: f32,
 }
 
-const LABEL: f32 = 16.0;
 /// How many tasks fit side by side in a day; the rest go into the "+N".
 const LANES: usize = 4;
 /// Rows in the band for daily tasks without a time.
 const CHIPS: usize = 3;
-/// How far a name may rise above the start: the line stretches to reach it.
-const DRIFT: f32 = 3.0 * (LABEL + 1.0) + 1.0;
-/// Minimum height of an hour in the week, so that four names fit, and in a single day,
-/// where each task has a column to itself.
-const HOUR: f32 = 4.0 * (LABEL + 1.0) + 4.0;
-const DAY_HOUR: f32 = 60.0;
-/// Space at the top of each day for the name of a task that starts at 00h00.
-const HEAD: f32 = 20.0;
+/// Height of an hour, and of the space above 00h00, so that its label is not cut.
+const HOUR: f32 = 56.0;
+const HEAD: f32 = 10.0;
+/// Height of the shortest block: its name fits.
+const BLOCK: f32 = 24.0;
+/// Height of a "+N".
+const MORE: f32 = 18.0;
 
 /// Column of each line: the one that starts first goes on the left; among those
 /// starting at the same time, the longest and then the most recent.
@@ -509,23 +600,6 @@ fn lanes(segments: &[(u32, u32)]) -> Vec<usize> {
         }
     }
     lanes
-}
-
-/// The free spot for a name closest to `natural`: above, or failing that below.
-fn place(natural: f32, busy: &[(f32, f32)], height: f32) -> Option<f32> {
-    let hit = |y: f32| busy.iter().find(|o| y < o.1 && y + LABEL > o.0);
-    let mut up = natural;
-    while let Some(o) = hit(up).filter(|_| up >= 0.0) {
-        up = o.0 - LABEL - 1.0;
-    }
-    if up >= 0.0 && natural - up <= DRIFT {
-        return Some(up);
-    }
-    let mut down = natural;
-    while let Some(o) = hit(down) {
-        down = o.1 + 1.0;
-    }
-    (down - natural <= DRIFT && down <= height - LABEL).then_some(down)
 }
 
 /// The `span` days (a week, or only one) starting on `first`, from 00h00 to 23h59, in a
@@ -565,7 +639,7 @@ pub fn week(store: &Store, first: NaiveDate, span: u64, height: f32, now: NaiveD
                 day: i as i32,
                 line: k as i32,
                 name: t.name.as_str().into(),
-                color: task_color(store, t, d, today),
+                color: task_color(store, t),
             });
         }
         if list.len() > shown {
@@ -601,8 +675,7 @@ pub fn week(store: &Store, first: NaiveDate, span: u64, height: f32, now: NaiveD
         .map(|s| s.0 / 60)
         .min();
     let minute = now.hour() * 60 + now.minute();
-    let hour = if single { DAY_HOUR } else { HOUR };
-    let span = (height - HEAD - 6.0).max(hour * 24.0);
+    let span = (height - HEAD - 6.0).max(HOUR * 24.0);
     let y_of = |m: u32| HEAD + m as f32 * span / DAY_END as f32;
     // A day opens at the current time; a week, an hour above its first task.
     let from = if single && first == today {
@@ -612,7 +685,6 @@ pub fn week(store: &Store, first: NaiveDate, span: u64, height: f32, now: NaiveD
     };
     let scroll_y = y_of(from.saturating_sub(1) * 60) - HEAD;
     let grid_height = span + HEAD + 6.0;
-    let height = grid_height;
 
     let hours = (0..24)
         .map(|h| h * 60)
@@ -652,65 +724,23 @@ pub fn week(store: &Store, first: NaiveDate, span: u64, height: f32, now: NaiveD
             let columns = &mut wide[groups.len() - 1];
             *columns = (*columns).max(lane.min(LANES - 1) + 1);
         }
-        // What is already taken (from, to): the "+N" first, then the names.
-        let mut placed: Vec<(f32, f32)> = Vec::new();
         for &(_, from, count) in &groups {
             let Some(from) = from else { continue };
-            let top = (y_of(from) + 2.0).min(height - LABEL).max(0.0);
-            placed.push((top, top + LABEL));
             more.push(WeekMore {
                 day: i as i32,
-                top,
+                // On the upper edge of the last one, where it hides the least.
+                top: (y_of(from) - MORE / 2.0).clamp(0.0, grid_height - MORE),
                 count,
             });
         }
-        // Lines stretched up to the name, per column.
-        let mut stems: Vec<(usize, f32, f32)> = Vec::new();
-
-        let mut visible: Vec<_> = segments
-            .iter()
-            .zip(&lanes)
-            .zip(&group)
-            .filter(|((_, l), _)| **l < LANES)
-            .collect();
-        // Names form a staircase: at the same time, the rightmost one stays next to its line.
-        // At midnight they go down from the top, so the leftmost one is placed first.
-        visible.sort_by_key(|((s, l), _)| {
-            let lane = **l as isize;
-            (s.0, if s.0 == 0 { lane } else { -lane })
-        });
-        for ((&(a, b, t), &lane), &group) in visible {
+        let shown = segments.iter().zip(&lanes).zip(&group);
+        for ((&(a, b, t), &lane), &group) in shown.filter(|((_, l), _)| **l < LANES) {
             let top = y_of(a);
-            // The name sits at the top of its line and does not cover the lines to its right;
-            // if there is no room nearby, it only avoids the other names.
-            // Tasks from earlier days carry their name at the top of the visible area.
-            let label = if single {
-                Some(top) // the name goes inside the block
-            } else if continued(t, dates[i]) {
-                let mut y = scroll_y + 2.0;
-                while let Some(o) = placed.iter().find(|o| y < o.1 && y + LABEL > o.0) {
-                    y = o.1 + 1.0;
-                }
-                (y <= height - LABEL).then_some(y)
-            } else {
-                let natural = (top - LABEL - 1.0).min(height - LABEL).max(0.0);
-                let mut lines = placed.clone();
-                lines.extend(
-                    segments
-                        .iter()
-                        .zip(&lanes)
-                        .filter(|(_, l)| **l > lane && **l < LANES)
-                        .map(|(s, _)| (y_of(s.0), y_of(s.1).max(y_of(s.0) + 6.0))),
-                );
-                lines.extend(stems.iter().filter(|s| s.0 > lane).map(|s| (s.1, s.2)));
-                place(natural, &lines, height).or_else(|| place(natural, &placed, height))
-            };
-            // Too far from its line, or no room: not shown (-1).
-            let label = label.unwrap_or(-1.0);
-            if label >= 0.0 {
-                placed.push((label, label + LABEL));
-                if label < top {
-                    stems.push((lane, label, top));
+            let mut when = vec![day_hours(t, dates[i])];
+            if single {
+                when.extend(t.tags.iter().cloned());
+                if let (done, total @ 1..) = t.progress(&[], today) {
+                    when.push(format!("{done} of {total} steps"));
                 }
             }
             bars.push(WeekBar {
@@ -719,16 +749,11 @@ pub fn week(store: &Store, first: NaiveDate, span: u64, height: f32, now: NaiveD
                 lane: lane as i32,
                 lanes: wide[group] as i32,
                 top,
-                height: (y_of(b) - top).max(if single { 20.0 } else { 6.0 }),
-                label_top: label,
+                height: (y_of(b) - top).max(BLOCK),
                 sticky: continued(t, dates[i]),
                 name: t.name.as_str().into(),
-                when: if single {
-                    day_hours(t, dates[i]).into()
-                } else {
-                    SharedString::new()
-                },
-                color: task_color(store, t, dates[i], today),
+                when: when.join(" · ").into(),
+                color: task_color(store, t),
             });
         }
     }
@@ -750,20 +775,8 @@ pub fn week(store: &Store, first: NaiveDate, span: u64, height: f32, now: NaiveD
     }
 }
 
-pub fn week_title(first: NaiveDate) -> String {
-    let last = first + Days::new(6);
-    let name = |d: NaiveDate| MONTHS[d.month0() as usize];
-    if first.month() == last.month() {
-        format!("{} – {} {}", first.day(), last.day(), name(last))
-    } else {
-        format!(
-            "{} {} – {} {}",
-            first.day(),
-            name(first),
-            last.day(),
-            name(last)
-        )
-    }
+pub fn week_title(first: NaiveDate, short: bool) -> String {
+    span(first, first + Days::new(6), short)
 }
 
 pub fn step_rows(task: &Task, editing: Option<&[usize]>, today: NaiveDate) -> Vec<StepRow> {
@@ -844,10 +857,47 @@ mod tests {
     }
 
     fn titles(rows: &[Row]) -> Vec<String> {
-        rows.iter()
-            .filter(|r| r.kind != 2)
-            .map(|r| r.title.to_string())
-            .collect()
+        rows.iter().map(|r| r.title.to_string()).collect()
+    }
+
+    /// The unfolded steps of a row.
+    fn steps(row: &Row) -> Vec<StepLine> {
+        slint::Model::iter(&row.steps).collect()
+    }
+
+    #[test]
+    fn each_period_says_which_days_it_covers() {
+        let now = at(28, 12);
+        let after = |days| period(Some(now + chrono::Duration::days(days)), now);
+        let text = |days| {
+            let (name, dates, _) = after(days);
+            format!("{name}: {dates}")
+        };
+        assert_eq!(text(-1), "Overdue: ");
+        assert_eq!(text(0), "Today: 28 December");
+        assert_eq!(text(1), "Tomorrow: 29 December");
+        assert_eq!(text(2), "Next 7 days: until 3 January");
+        assert_eq!(text(6), text(2));
+        assert_eq!(text(7), "Next 3 weeks: 4 – 18 January");
+        assert_eq!(text(21), text(7));
+        assert_eq!(text(22), "Next month: 19 – 31 January");
+        assert_eq!(text(34), text(22));
+        assert_eq!(text(35), "Later: from 1 February");
+        assert_eq!(period(None, now).0, "No deadline");
+        // The heading already says the day; the other periods need it beside the task.
+        assert_eq!(after(1).2, Some(at(29, 0).date()));
+        assert_eq!(after(2).2, None);
+        let mut t = Task {
+            start: Some(at(29, 15)),
+            end: Some(at(29, 16)),
+            ..Task::default()
+        };
+        assert_eq!(meta(&t, now, None), "Tomorrow 15h00 – 16h00");
+        assert_eq!(meta(&t, now, after(1).2), "15h00 – 16h00");
+        (t.start, t.end) = (None, Some(at(27, 17)));
+        assert_eq!(meta(&t, now, None), "due yesterday 17h00");
+        t.end = Some(at(31, 17));
+        assert_eq!(meta(&t, now, None), "due Thursday 17h00");
     }
 
     #[test]
@@ -877,37 +927,36 @@ mod tests {
     }
 
     #[test]
-    fn steps_branch_and_groups_alternate() {
-        let row = |kind, depth| Row {
-            kind,
-            depth,
-            ..Row::default()
+    fn steps_branch_and_the_line_takes_the_colours() {
+        let mut s = store();
+        for (tag, color) in [("a", 0x112233), ("b", 0x445566)] {
+            s.tag_colors.insert(tag.into(), color);
+        }
+        let step = |steps| Step {
+            steps,
+            ..Step::default()
         };
-        let overdue = Row {
-            late: true,
-            ..row(0, 0)
-        };
-        // Overdue; Today with steps three levels deep; a task on its own.
-        let mut rows = vec![
-            overdue,
-            row(0, 0),
-            row(1, 0),
-            row(2, 1),
-            row(2, 2),
-            row(2, 3),
-            row(2, 1),
-            row(0, 0),
-            row(1, 0),
-            row(1, 0),
-        ];
-        layout(&mut rows, true);
-        let get = |f: fn(&Row) -> i32| rows.iter().map(f).collect::<Vec<_>>();
-        assert_eq!(get(|r| r.prev), [0, 0, 0, 0, 1, 2, 3, 1, 0, 0]);
-        assert_eq!(get(|r| r.next), [0, 0, 1, 2, 3, 1, 0, 0, 0, 0]);
-        assert_eq!(get(|r| r.deepest), [0, 0, 3, 3, 3, 3, 3, 0, 0, 0]);
-        assert_eq!(get(|r| r.light as i32), [1, 0, 0, 0, 0, 0, 0, 1, 1, 1]);
-        layout(&mut rows, false);
-        assert!(rows.iter().all(|r| !r.light));
+        // Three levels down and back to the first one.
+        s.task_mut(4).unwrap().steps = vec![step(vec![step(vec![step(vec![])])]), step(vec![])];
+        let open = [vec![], vec![0], vec![0, 0]].map(|p| (4, p)).into();
+        let (rows, _) = timeline(&s, &open, &[], at(22, 12));
+        let lines = steps(&rows[3]);
+        let get = |f: fn(&StepLine) -> i32| lines.iter().map(f).collect::<Vec<_>>();
+        assert_eq!(get(|l| l.depth), [1, 2, 3, 1]);
+        assert_eq!(get(|l| l.prev), [0, 1, 2, 3]);
+        assert_eq!(get(|l| l.next), [2, 3, 1, 0]);
+
+        // Overdue (b), its heading, "Today" and its task (a): the colours meet at the headings.
+        assert!(rows[0].tone.late && rows[0].below.late && rows[1].tone.late);
+        assert!(rows[2].above.late && !rows[2].below.late);
+        assert_eq!(rows[2].below.color, rgb(0x112233));
+        assert_eq!(rows[3].below.color, rgb(0x112233)); // a heading follows
+        // Two tasks of the same heading: the line already changes between them.
+        s.sort_by_tag = true;
+        s.tag_colors.insert("c".into(), 0x778899);
+        s.task_mut(1).unwrap().tags = vec!["b".into(), "c".into()];
+        let (rows, _) = timeline(&s, &Open::new(), &[], at(22, 12));
+        assert!(rows[4].tone.late && !rows[4].below.late);
     }
 
     #[test]
@@ -931,20 +980,27 @@ mod tests {
         let now = at(22, 12);
         let mut open = Open::new();
         let shown = |s: &Store, open: &Open| -> Vec<(String, String, String, String)> {
-            timeline(s, open, &[], now)
-                .0
-                .iter()
-                .filter(|r| r.id == 4)
-                .map(|r| [&r.title, &r.progress, &r.hours, &r.whole].map(ToString::to_string))
-                .map(|[a, b, c, d]| (a, b, c, d))
-                .collect()
+            let rows = timeline(s, open, &[], now).0;
+            let task = rows.iter().find(|r| r.id == 4).unwrap();
+            let own = [&task.title, &task.progress, &task.hours, &task.whole];
+            let mut out = vec![own.map(ToString::to_string)];
+            out.extend(
+                steps(task)
+                    .iter()
+                    .map(|l| [&l.title, &l.progress, &l.hours].map(ToString::to_string))
+                    .map(|[a, b, c]| [a, b, c, String::new()]),
+            );
+            out.into_iter().map(|[a, b, c, d]| (a, b, c, d)).collect()
         };
         let row = |a: &str, b: &str, c: &str, d: &str| (a.into(), b.into(), c.into(), d.into());
-        assert_eq!(shown(&s, &open), [row("today", "0/4", "5h", "")]);
+        assert_eq!(shown(&s, &open), [row("today", "0 of 4", "5h", "")]);
         open.insert((4, vec![]));
         assert_eq!(
             shown(&s, &open)[1..],
-            [row("study", "0/2", "2h", ""), row("practise", "", "1h", "")]
+            [
+                row("study", "0 of 2", "2h", ""),
+                row("practise", "", "1h", "")
+            ]
         );
         // A completed step stays in its place and takes its time off everything above.
         open.insert((4, vec![0]));
@@ -952,8 +1008,8 @@ mod tests {
         assert_eq!(
             shown(&s, &open),
             [
-                row("today", "1/4", "3h30", "of 5h"),
-                row("study", "1/2", "30min", "of 2h"),
+                row("today", "1 of 4", "3h30", "of 5h"),
+                row("study", "1 of 2", "30min", ""),
                 row("read", "", "1h30", ""),
                 row("sum up", "", "30min", ""),
                 row("practise", "", "1h", ""),
@@ -975,8 +1031,9 @@ mod tests {
         assert_eq!(completed(&s, &open, &[], today).0.len(), 2);
         open.insert((4, vec![]));
         let (rows, count) = completed(&s, &open, &[], today);
-        assert_eq!((rows.len(), count), (3, 1));
-        assert!(rows[2].done && rows[2].title == "step");
+        assert_eq!((rows.len(), count), (2, 1));
+        let steps = steps(&rows[1]);
+        assert!(steps.len() == 1 && steps[0].done && steps[0].title == "step");
     }
 
     #[test]
@@ -992,7 +1049,6 @@ mod tests {
         }
         let w = week(&s, at(22, 0).date(), 1, 500.0, at(22, 12));
         assert_eq!((w.days.len(), w.today_column), (1, 0));
-        assert!(w.bars.iter().all(|b| b.label_top == b.top));
         // Two at 9h share the width; the one at 23h has it all.
         let shares: Vec<i32> = w.bars.iter().map(|b| b.lanes).collect();
         assert_eq!(shares, [2, 2, 1]);
@@ -1003,7 +1059,7 @@ mod tests {
             (hours[0], hours[23], hours[24]),
             ("00h00", "23h00", "23h59")
         );
-        assert_eq!(w.scroll_y, 11.0 * DAY_HOUR);
+        assert_eq!(w.scroll_y, 11.0 * HOUR);
     }
 
     #[test]
@@ -1032,24 +1088,15 @@ mod tests {
         let tuesday: Vec<_> = w.chips.iter().filter(|c| c.day == 1).collect();
         assert_eq!(tuesday.len(), CHIPS);
         assert_eq!((tuesday[2].id, tuesday[2].name.as_str()), (-1, "+6 tasks"));
-        let cells = month_cells(at(22, 0).date(), None, at(22, 0).date(), Some(&s));
-        assert!(cells.iter().all(|c| slint::Model::row_count(&c.dots) <= 3));
-
-        // Even on a short screen an hour is tall enough for the four names, as a staircase.
+        // The month counts them all, and only sends as many as a cell can show.
+        let cells = month_cells(at(22, 0).date(), None, at(22, 0), Some(&s));
+        let day = cells.iter().find(|c| c.today).unwrap();
+        use slint::Model as _;
+        let shown = (day.marks.row_count(), day.free.row_count());
+        assert_eq!((day.total, shown), (38, (6, 6)));
+        // On a short screen the hours keep their height, and the grid scrolls.
         let low = week(&s, monday(at(22, 0).date()), 7, 90.0, at(22, 12));
         assert!(low.grid_height > HOUR * 24.0);
-        for b in &low.bars {
-            assert!(b.label_top >= b.top - HOUR && b.label_top < b.top);
-        }
-        for (i, a) in low.bars.iter().enumerate() {
-            assert!(
-                low.bars[i + 1..]
-                    .iter()
-                    .all(|b| (a.label_top - b.label_top).abs() >= LABEL)
-            );
-        }
-        // With no room nearby, the name is not shown.
-        assert_eq!(place(100.0, &[(0.0, 400.0)], 400.0), None);
     }
 
     #[test]
@@ -1079,7 +1126,8 @@ mod tests {
         }
         let w = week(&s, monday(at(22, 0).date()), 7, 500.0, at(22, 12));
         assert_eq!(w.bars.len(), 10);
-        assert!(w.bars.iter().all(|b| b.label_top >= 0.0));
+        // From the second day on, the name follows the top of what is in view.
+        assert_eq!(w.bars.iter().filter(|b| b.sticky).count(), 8);
     }
 
     #[test]
@@ -1098,7 +1146,9 @@ mod tests {
         // Of the two at 9h, the one created last (higher id) goes on the left.
         assert_eq!(w.bars.iter().map(|b| b.lane).collect::<Vec<_>>(), [1, 0, 0]);
         assert!(w.bars[1].id > w.bars[0].id);
-        // The two 9h names sit one above the other, without covering each other.
-        assert!((w.bars[0].label_top - w.bars[1].label_top).abs() >= LABEL);
+        assert_eq!(
+            w.bars.iter().map(|b| b.lanes).collect::<Vec<_>>(),
+            [2, 2, 1]
+        );
     }
 }

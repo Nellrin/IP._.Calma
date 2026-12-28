@@ -101,7 +101,7 @@ component Dial inherits Rectangle {
     // Outer ring: afternoon and evening.
     Rectangle {
         border-radius: root.size / 2;
-        background: Theme.surface;
+        background: Theme.field;
     }
 
     Path {
@@ -117,8 +117,8 @@ component Dial inherits Rectangle {
         height: self.width;
         border-radius: self.width / 2;
         background: Theme.surface2;
-        border-width: 2px;
-        border-color: Theme.bg;
+        border-width: 3px;
+        border-color: Theme.surface;
     }
 
     Path {
@@ -132,7 +132,7 @@ component Dial inherits Rectangle {
         width: root.size * 0.4;
         height: self.width;
         border-radius: self.width / 2;
-        background: Theme.bg;
+        background: Theme.surface;
     }
 
     for i in 12: Text {
@@ -141,6 +141,7 @@ component Dial inherits Rectangle {
         text: i + 12;
         color: Theme.text;
         font-size: 13px;
+        font-weight: 500;
     }
 
     for i in 12: Text {
@@ -149,7 +150,7 @@ component Dial inherits Rectangle {
         text: i < 10 ? "0" + i : i;
         color: Theme.text;
         font-size: 13px;
-        font-weight: 700;
+        font-weight: 600;
     }
 
     VerticalLayout {

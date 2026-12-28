@@ -1,31 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="background" x1="0" y1="0" x2="0.35" y2="1">
-      <stop offset="0" stop-color="#2d4534"/><stop offset="1" stop-color="#1c2e22"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.75">
-      <stop offset="0" stop-color="#e3f0e3" stop-opacity="0.14"/><stop offset="1" stop-color="#e3f0e3" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="sage" gradientUnits="userSpaceOnUse" x1="240" y1="200" x2="760" y2="840">
-      <stop offset="0" stop-color="#cfe0c9"/><stop offset="1" stop-color="#7fb285"/>
-    </linearGradient>
-    <filter id="drop" x="-30%" y="-30%" width="160%" height="170%">
-      <feGaussianBlur in="SourceAlpha" stdDeviation="24"/>
-      <feOffset dx="12" dy="32"/>
-      <feColorMatrix type="matrix" values="0 0 0 0 0.04  0 0 0 0 0.08  0 0 0 0 0.05  0 0 0 0.6 0"/>
-      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
-    <mask id="ring" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="#fff" stroke-width="148" stroke-linecap="round" /></mask>
-  </defs>
-  <rect x="40" y="40" width="944" height="944" rx="220" fill="url(#background)"/>
-  <rect x="40" y="40" width="944" height="944" rx="220" fill="url(#glow)"/>
-  <g transform="translate(6.5 10)">
-    <g filter="url(#drop)"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#sage)" stroke-width="148" stroke-linecap="round" /></g>
-    <g mask="url(#ring)">
-      <rect width="1024" height="1024" fill="#42634b"/>
-      <path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#sage)" stroke-width="148" stroke-linecap="round" transform="translate(-13 -20)"/>
-      <path d="M 674.2 252.5 A 306 306 0 0 0 212.7 448.4" fill="none" stroke="#e3f0e3" stroke-opacity="0.5" stroke-width="20" stroke-linecap="round" filter="url(#soft)"/>
-    </g>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#3f6b50"/><stop offset=".55" stop-color="#23402f"/><stop offset="1" stop-color="#14271c"/></linearGradient>
+<radialGradient id="glow" cx=".62" cy=".9" r=".7"><stop offset="0" stop-color="#5fd39a" stop-opacity=".42"/><stop offset="1" stop-color="#5fd39a" stop-opacity="0"/></radialGradient>
+<linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".35" stop-color="#fff" stop-opacity=".08"/><stop offset=".7" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".3"/></linearGradient>
+<linearGradient id="body" gradientUnits="userSpaceOnUse" x1="230" y1="180" x2="740" y2="850"><stop offset="0" stop-color="#eaf7ea" stop-opacity=".92"/><stop offset=".5" stop-color="#b9e0bd" stop-opacity=".88"/><stop offset="1" stop-color="#74c596" stop-opacity=".9"/></linearGradient>
+<linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="230" y1="180" x2="740" y2="850"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#e6fff0" stop-opacity=".9"/></linearGradient>
+<radialGradient id="ball" cx=".5" cy=".5" r=".5" fx=".36" fy=".28"><stop offset="0" stop-color="#d9ffea"/><stop offset=".45" stop-color="#5fe0a0"/><stop offset="1" stop-color="#1c9a63"/></radialGradient>
+<filter id="drop" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="26"/></filter>
+<filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="13"/></filter>
+<filter id="fine" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
+<mask id="ring" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="#fff" stroke-width="148" stroke-linecap="round"/></mask>
+<mask id="line" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="#fff" stroke-width="148" stroke-linecap="round"/><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="#000" stroke-width="134" stroke-linecap="round"/></mask>
+</defs>
+<rect x="40" y="40" width="944" height="944" rx="220" fill="url(#bg)"/><rect x="40" y="40" width="944" height="944" rx="220" fill="url(#glow)"/><rect x="43" y="43" width="938" height="938" rx="217" fill="none" stroke="url(#edge)" stroke-width="6"/><g transform="translate(18 0)"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" transform="translate(10 40)" fill="none" stroke="#06120b" stroke-opacity=".55" stroke-width="140" stroke-linecap="round" filter="url(#drop)"/>
+<path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" fill="none" stroke="url(#body)" stroke-width="148" stroke-linecap="round"/>
+<g mask="url(#ring)"><path d="M 700.5 330.0 A 262 262 0 1 0 700.5 694.0" transform="translate(16 22)" fill="none" stroke="#3f9468" stroke-opacity=".34" stroke-width="70" stroke-linecap="round" filter="url(#soft)"/>
+<path d="M 678 246 A 312 312 0 0 0 201 480" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="22" stroke-linecap="round" filter="url(#fine)"/>
+<path d="M 300 716 A 300 300 0 0 0 690 762" fill="none" stroke="#d8ffe8" stroke-opacity=".6" stroke-width="16" stroke-linecap="round" filter="url(#fine)"/></g>
+<rect width="1024" height="1024" fill="url(#rim)" mask="url(#line)"/></g></svg>

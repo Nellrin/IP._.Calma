@@ -1,5 +1,5 @@
 import { AboutSlint, Palette } from "std-widgets.slint";
-import { Theme, Title, Label, Icons } from "theme.slint";
+import { Theme, Title, Label, Icons, Pane } from "theme.slint";
 import { Button, Segmented, Modal } from "widgets.slint";
 import { Data, Act, Form, Picker, Ask, Stats } from "data.slint";
 import { WrappedView } from "wrapped.slint";
@@ -22,15 +22,29 @@ export component MainWindow inherits Window {
     preferred-width: 1040px;
     preferred-height: 700px;
     default-font-size: 14px;
+    default-font-family: "Inter";
 
     property <bool> narrow: self.width < 800px;
     property <bool> about;
     // Too narrow for the tabs and "New task" written out.
-    property <bool> tight: self.width < 1040px;
+    property <bool> tight: self.width < 1032px;
     // The lists grow with the window, in steps, as long as both sides have room.
-    property <float> scale: round(clamp(min(self.width / 1060px, self.height / 700px), 1, 1.35) * 20) / 20;
+    property <float> scale: round(clamp(min(self.width / 1440px, self.height / 900px), 1, 1.35) * 20) / 20;
     changed scale => {
         Theme.scale = self.scale;
+    }
+    // The keys go back to the window when a screen closes, however it closes; not when it gives
+    // way to the editor, which starts on the name.
+    changed overlay => {
+        if (!self.overlay && !Form.open) {
+            root-keys.focus();
+        }
+    }
+    property <bool> asking: Ask.text != "" || Picker.mode != 0;
+    changed asking => {
+        if (!self.asking && Form.open) {
+            root-keys.focus();
+        }
     }
     property <bool> overlay: about || Data.day-list || Data.import-open || Data.filter-open || Ask.text != "" || Picker.mode != 0;
 
@@ -46,6 +60,16 @@ export component MainWindow inherits Window {
         Theme.light = Data.light ? 1 : 0;
         Theme.scale = root.scale;
         Palette.color-scheme = ColorScheme.dark;
+    }
+
+    // Light from above. The background itself is one colour, which is what the system bars of a
+    // phone show through and take their contrast from.
+    // In strips, one shade apart: it lies under everything that scrolls, and a plain colour
+    // costs much less than a gradient.
+    for i in 16: Rectangle {
+        y: i * 26px;
+        height: 26px;
+        background: Theme.glow.mix(Theme.bg, 1 - i / 16);
     }
 
     // After a screen closes, keyboard focus returns here.
@@ -144,22 +168,27 @@ export component MainWindow inherits Window {
 
                 header := HorizontalLayout {
                     y: 0;
-                    height: 60px * Theme.scale;
-                    padding: 10px;
-                    padding-left: 16px;
-                    spacing: 8px;
+                    height: 76px * Theme.scale;
+                    padding: 14px * Theme.scale;
+                    padding-left: (root.narrow ? 16px : 26px) * Theme.scale;
+                    padding-right: (root.narrow ? 12px : 20px) * Theme.scale;
+                    spacing: (root.narrow ? 10px : root.width < 900px ? 14px : 20px) * Theme.scale;
                     Title {
                         text: "Calma";
                         color: Theme.accent;
-                        font-size: 24px * Theme.scale;
+                        font-family: Theme.title-font;
+                        font-size: (root.narrow ? 24px : 25px) * Theme.scale;
                         horizontal-stretch: root.narrow ? 1 : 0;
                     }
 
                     if !root.narrow: Segmented {
                         options: ["Tasks", root.tight ? "Done" : "Completed", "Month", "Week", "Today", "Wrapped"];
                         selected: Data.view;
-                        width: (root.tight ? 452px : 588px) * Theme.scale;
+                        horizontal-stretch: 0;
                         scale: Theme.scale;
+                        size: 15px;
+                        inset: 4px * Theme.scale;
+                        pad: root.width < 900px ? 10px : root.tight ? 15px : 20px;
                         chosen(i) => {
                             Act.show(i);
                         }
@@ -169,37 +198,58 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                     }
 
-                    // Filled when some tags are hidden.
-                    Button {
-                        scale: Theme.scale;
-                        icon: Icons.filter;
-                        label: Data.filter-hidden > 0 ? "Filter by tag (hidden: " + Data.filter-hidden + ")" : "Filter by tag";
-                        selected: Data.filter-hidden > 0;
-                        clicked => {
-                            Act.open-filter();
+                    Rectangle {
+                        Pane {
+                            radius: self.height / 2;
+                            tint: Theme.glass;
+                            sheen: 20px;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 2px;
+                            padding-right: 2px;
+                            // Lit when some tags are hidden.
+                            Button {
+                                bare: true;
+                                size: 15px;
+                                min-width: 44px * Theme.scale;
+                                scale: Theme.scale;
+                                icon: Icons.filter;
+                                label: Data.filter-hidden > 0 ? "Filter by tag (hidden: " + Data.filter-hidden + ")" : "Filter by tag";
+                                selected: Data.filter-hidden > 0;
+                                clicked => {
+                                    Act.open-filter();
+                                }
+                            }
+
+                            Button {
+                                bare: true;
+                                min-width: 44px * Theme.scale;
+                                scale: Theme.scale;
+                                icon: Data.light ? Icons.moon : Icons.sun;
+                                label: Data.light ? "Switch to the dark theme" : "Switch to the light theme";
+                                clicked => {
+                                    Act.toggle-theme();
+                                }
+                            }
+
+                            Button {
+                                bare: true;
+                                min-width: 44px * Theme.scale;
+                                scale: Theme.scale;
+                                icon: Icons.gear;
+                                label: "Settings and about";
+                                clicked => {
+                                    root.about = true;
+                                }
+                            }
                         }
                     }
 
                     Button {
                         scale: Theme.scale;
-                        icon: Data.light ? Icons.moon : Icons.sun;
-                        label: Data.light ? "Switch to the dark theme" : "Switch to the light theme";
-                        clicked => {
-                            Act.toggle-theme();
-                        }
-                    }
-
-                    Button {
-                        scale: Theme.scale;
-                        icon: Icons.gear;
-                        label: "Settings and about";
-                        clicked => {
-                            root.about = true;
-                        }
-                    }
-
-                    Button {
-                        scale: Theme.scale;
+                        size: 15px;
+                        min-width: max(48px * Theme.scale, self.preferred-width);
                         text: root.tight ? "" : "New task";
                         icon: Icons.plus;
                         label: "New task";
@@ -212,15 +262,15 @@ export component MainWindow inherits Window {
 
                 content := Rectangle {
                     y: header.height;
-                    // The bottom bar takes its height plus 4px, and another 4px so that it does not touch the list.
-                    height: parent.height - self.y - (root.narrow ? nav.height + 8px : 0px);
+                    // On a phone it ends just above the bar.
+                    height: (root.narrow ? nav.y - 4px : parent.height) - self.y;
 
                     // On a phone, a sideways swipe moves to the tab beside this one. In a week
                     // that does not fit, the grid moves first, up to its first or last day;
                     // on the title and the names of the days, the swipe always changes tab.
                     swipe := SwipeGestureHandler {
                         property <length> pull: self.current-position.x - self.pressed-position.x;
-                        property <bool> free: Data.view != 3 || self.pressed-position.y < 74px;
+                        property <bool> free: Data.view != 3 || self.pressed-position.y < 92px;
                         enabled: Data.mobile;
                         handle-swipe-left: Data.view < 5 && (free || Data.week-end);
                         handle-swipe-right: Data.view > 0 && (free || Data.week-start);
@@ -262,12 +312,24 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                // What scrolls fades before it reaches the bar.
+                if root.narrow && Data.view != 2: Rectangle {
+                    y: nav.y - self.height - 4px;
+                    height: 26px;
+                    background: @linear-gradient(180deg, Theme.bg.with-alpha(0) 0%, Theme.bg 100%);
+                }
+
+                // `frame` ends where the buttons of the phone begin (back, home, or the line for
+                // gestures), so the bar is always above them.
                 nav := Segmented {
                     visible: root.narrow;
-                    x: 6px;
-                    y: parent.height - self.height - 4px;
-                    width: parent.width - 12px;
+                    x: 12px;
+                    y: parent.height - self.height - (root.safe-area-insets.bottom > 0px ? 8px : 12px);
+                    width: parent.width - 24px;
                     height: 52px;
+                    inset: 4px;
+                    pad: 4px;
+                    size: 13px;
                     options: ["Tasks", "Done", "Month", "Week", "Today", "Wrapped"];
                     selected: Data.view;
                     chosen(i) => {
@@ -278,9 +340,6 @@ export component MainWindow inherits Window {
 
             if Form.open: Editor {
                 narrow: root.narrow;
-                init => {
-                    self.focus-name();
-                }
             }
 
             if Picker.mode == 1 || Picker.mode == 2: DatePicker { }

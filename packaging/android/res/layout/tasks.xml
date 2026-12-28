@@ -4,12 +4,16 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/card_dark"
-    android:padding="6dp">
+    android:clipToOutline="true"
+    android:paddingHorizontal="8dp">
     <ListView
         android:id="@+id/rows"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipToPadding="false"
         android:divider="@null"
+        android:paddingTop="8dp"
+        android:paddingBottom="2dp"
         android:scrollbars="none" />
     <TextView
         android:id="@+id/empty"

@@ -17,7 +17,8 @@ struct Widgets: WidgetBundle {
 // MARK: - What Rust answers
 
 struct Look: Decodable {
-    let bg, text, muted, warn, line: UInt32
+    let light: Bool
+    let bg, node, text, muted, late, accent: UInt32
 }
 
 struct Row: Decodable, Identifiable {
@@ -90,10 +91,21 @@ struct Picture: View {
     }
 }
 
+/// The green of the app, with light from above.
+struct Glass: View {
+    let look: Look?
+
+    var body: some View {
+        let sheen = Color.white.opacity(look?.light == true ? 0.6 : 0.08)
+        Color(argb: look?.bg ?? 0xFF0F2319)
+            .overlay(LinearGradient(colors: [sheen, .clear], startPoint: .top, endPoint: .center))
+    }
+}
+
 struct Background: View {
     var body: some View {
         let list: TaskList? = read("list")
-        Color(argb: list?.look.bg ?? 0xFF1C2E22)
+        Glass(look: list?.look)
     }
 }
 
@@ -117,13 +129,16 @@ struct RingWidget: Widget {
 
 struct WeekWidget: Widget {
     var body: some WidgetConfiguration {
-        picture("week", "Next 7 days", "How many tasks each of the next days has", [.systemMedium])
+        picture("week", "Next 7 days",
+                "The tasks of the next days, by hour and in the colours of their tags",
+                [.systemMedium, .systemLarge])
     }
 }
 
 struct MonthWidget: Widget {
     var body: some WidgetConfiguration {
-        picture("month", "This month", "How many tasks each day of the month has",
+        picture("month", "This month",
+                "The tasks of each day of the month, in the colours of their tags",
                 [.systemMedium, .systemLarge])
     }
 }
@@ -174,14 +189,16 @@ struct FactView: View {
     var body: some View {
         if let fact: Fact = read("fact") {
             VStack(alignment: .leading, spacing: 4) {
-                Text(fact.label)
-                    .font(.footnote)
-                    .foregroundStyle(Color(argb: fact.look.muted))
+                Label(fact.label, systemImage: "trophy")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                    .foregroundStyle(Color(argb: fact.look.accent))
                 Text(fact.value)
-                    .font(.system(.largeTitle, design: .rounded).bold())
-                    .minimumScaleFactor(0.4)
+                    .font(.system(size: 42, weight: .bold))
+                    .tracking(-1.5)
+                    .minimumScaleFactor(0.35)
                     .lineLimit(2)
-                    .frame(maxHeight: .infinity)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
                     .foregroundStyle(Color(argb: fact.look.text))
                 Text(fact.detail)
                     .font(.footnote)
@@ -190,7 +207,7 @@ struct FactView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            .containerBackground(for: .widget) { Color(argb: fact.look.bg) }
+            .containerBackground(for: .widget) { Glass(look: fact.look) }
         }
     }
 }
@@ -228,69 +245,96 @@ struct TasksWidget: Widget {
 
 struct TasksView: View {
     /// iOS widgets do not scroll, so only the rows that fit are shown.
-    private let row: CGFloat = 44
+    private let row: CGFloat = 48
+    private let gap: CGFloat = 5
 
     var body: some View {
         if let list: TaskList = read("list") {
             GeometryReader { space in
-                let rows = Array(list.rows.prefix(max(1, Int((space.size.height - 12) / row))))
+                let room = Int((space.size.height - 16 + gap) / (row + gap))
+                let rows = Array(list.rows.prefix(max(1, room)))
                 if rows.isEmpty {
                     Text("Nothing to do")
                         .font(.footnote)
                         .foregroundStyle(Color(argb: list.look.muted))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                VStack(spacing: 0) {
-                    ForEach(rows) { item in
-                        TaskRow(item: item, look: list.look, first: item.id == rows.first?.id,
-                                last: item.id == rows.last?.id)
+                VStack(spacing: gap) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { place, item in
+                        let next = place + 1 < rows.count ? rows[place + 1].color : item.color
+                        TaskRow(item: item, next: next, look: list.look, gap: gap)
                             .frame(height: row)
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(8)
             }
-            .containerBackground(for: .widget) { Color(argb: list.look.bg) }
+            .containerBackground(for: .widget) { Glass(look: list.look) }
         }
     }
 }
 
+/// One piece of glass, with the line in the colour of the task going on to the next one.
 struct TaskRow: View {
     let item: Row
+    let next: UInt32
     let look: Look
-    let first, last: Bool
+    let gap: CGFloat
 
     var body: some View {
+        let tint = Color(argb: item.color)
+        let edge = look.light ? Color(argb: look.accent).opacity(0.16) : .white.opacity(0.18)
         HStack(spacing: 0) {
             Button(intent: Tick(task: item.id)) {
-                ZStack {
-                    // The line joins the circles, so it has no loose ends.
-                    VStack(spacing: 26) {
-                        Rectangle().opacity(first ? 0 : 1)
-                        Rectangle().opacity(last ? 0 : 1)
+                Circle()
+                    .fill(item.done ? tint : Color(argb: look.node))
+                    .strokeBorder(tint, lineWidth: 3)
+                    .overlay {
+                        if item.done {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Color(argb: look.node))
+                        }
                     }
-                    .frame(width: 2)
-                    .foregroundStyle(Color(argb: look.line))
-                    Image(systemName: item.done ? "checkmark.circle" : "circle")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(Color(argb: item.color))
-                }
-                .frame(width: 44)
-                .contentShape(Rectangle())
+                    .frame(width: 20, height: 20)
+                    .frame(width: 42)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(item.done ? "Completed: \(item.title)" : "Still to do: \(item.title)")
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
-                    .font(.footnote)
+                    .font(.footnote.weight(.semibold))
                     .strikethrough(item.done)
-                    .foregroundStyle(Color(argb: item.done ? look.muted : look.text))
+                    .foregroundStyle(
+                        Color(argb: item.late ? look.late : item.done ? look.muted : look.text))
                 Text(item.when)
                     .font(.caption2)
-                    .foregroundStyle(Color(argb: item.late ? look.warn : look.muted))
+                    .foregroundStyle(Color(argb: item.late ? look.late : look.muted))
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.trailing, 10)
+        .padding(.trailing, 8)
+        .background {
+            RoundedRectangle(cornerRadius: 15)
+                .fill(.white.opacity(look.light ? 0.6 : 0.06))
+                .strokeBorder(edge, lineWidth: 1)
+        }
+        .background(alignment: .bottomLeading) {
+            LinearGradient(colors: [tint, Color(argb: next)], startPoint: .top, endPoint: .bottom)
+                .frame(width: 2, height: gap)
+                .offset(x: 20, y: gap)
+        }
+        .overlay(alignment: .leading) {
+            // Above the glass and below the circle.
+            VStack(spacing: 20) {
+                tint
+                tint
+            }
+            .frame(width: 2)
+            .offset(x: 20)
+            .allowsHitTesting(false)
+        }
     }
 }

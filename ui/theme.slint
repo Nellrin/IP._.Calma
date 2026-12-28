@@ -1,7 +1,11 @@
-// Forest: six greens for both themes, a warm tone for warnings and a red for overdue tasks.
-// A new colour has to come from this list (a test reads the contrast from here).
-// The exception is the Wrapped chart greens further down.
+// Forest, in glass: panes a little lighter than the green behind them, with an edge that
+// catches the light at the top. A new colour has to come from the lists below (a test reads
+// the contrast from here).
 import "../assets/Fredoka-Bold.ttf";
+import "../assets/Inter-Regular.otf";
+import "../assets/Inter-Medium.otf";
+import "../assets/Inter-SemiBold.otf";
+import "../assets/Inter-Bold.otf";
 
 export global Theme {
     // 0 = dark, 1 = light. The window animates it, so the theme change is smooth.
@@ -9,78 +13,87 @@ export global Theme {
     // How much larger the lists are drawn on a large window (see `MainWindow`).
     in-out property <float> scale: 1;
 
-    out property <color> forest: #1c2e22;   // dark background; in light mode, text and buttons
-    property <color> pine: #2d4534;
-    property <color> leaf: #42634b;
-    property <color> sage: #7fb285;      // buttons in dark mode
-    property <color> mist: #cfe0c9;      // light background
-    out property <color> dew: #e3f0e3;    // text in dark mode
-    property <color> clay-light: #ffd0bd;
-    property <color> clay: #7a2a0f;
-    property <color> coral: #ff8a80;
-    property <color> crimson: #a10d0d;
+    // Dark theme.
+    out property <color> night: #0f2319;
+    property <color> moss: #1e3127;
+    property <color> fern: #394d42;
+    property <color> ivy: #264633;
+    property <color> sage: #8fc696;
+    property <color> stem: #7fb285;
+    property <color> haze: #b7cbb8;
+    out property <color> dew: #eef6ee;
+    property <color> coral: #ff9c92;
+    property <color> ember: #363e34;
+    out property <color> root-ink: #122017;
+    // Light theme.
+    property <color> mist: #e1eee4;
+    property <color> snow: #f3f9f5;
+    property <color> snow-lit: #fdfefd;
+    property <color> frost: #dfe7e1;
+    property <color> petal: #fafdfb;
+    out property <color> forest: #1c2e22;
+    property <color> pine: #1f5a3a;
+    property <color> leaf: #4f8560;
+    property <color> bark: #40594a;
+    property <color> crimson: #a3170f;
+    property <color> blush: #f0e7e3;
 
     // Each colour: pick(dark, light).
     pure function pick(dim: color, bright: color) -> color {
         return bright.mix(dim, root.light);
     }
 
-    out property <color> bg: root.pick(root.forest, root.mist);
-    out property <color> surface: root.pick(root.pine, root.dew);
-    out property <color> surface2: root.pick(root.leaf, root.sage.with-alpha(0.45));
-    out property <color> border: root.pick(root.leaf, root.leaf);
-    out property <color> band: root.pick(root.pine.with-alpha(0.5), root.sage.with-alpha(0.22));
-    out property <color> line: root.pick(root.sage, root.leaf);
+    out property <color> bg: root.pick(root.night, root.mist);
+    out property <color> surface: root.pick(root.moss, root.snow);           // a pane
+    out property <color> surface2: root.pick(root.fern, root.frost);         // what is chosen, or under the pointer
+    out property <color> field: root.pick(root.dew.with-alpha(0.10), root.forest.with-alpha(0.07));
+    out property <color> glass: root.pick(root.ivy, root.petal);             // the bars of buttons
+    out property <color> alarm: root.pick(root.ember, root.blush);           // the pane of an overdue task
+    out property <color> border: root.pick(root.dew.with-alpha(0.13), root.forest.with-alpha(0.13));
+    out property <color> line: root.pick(root.stem, root.leaf);
     out property <color> text: root.pick(root.dew, root.forest);
-    out property <color> muted: root.pick(root.mist, root.pine);
-    out property <color> accent: root.pick(root.sage, root.forest);    // buttons
-    out property <color> on-accent: root.pick(root.forest, root.dew);
-    out property <color> warn: root.pick(root.clay-light, root.clay);
+    out property <color> muted: root.pick(root.haze, root.bark);
+    out property <color> accent: root.pick(root.sage, root.pine);            // buttons
+    out property <color> on-accent: root.pick(root.root-ink, root.petal);
     out property <color> late: root.pick(root.coral, root.crimson);
-    out property <color> faded: root.pick(root.dew.with-alpha(0.62), root.forest.with-alpha(0.78));
-    out property <color> scrim: root.pick(root.forest.with-alpha(0.7), root.forest.with-alpha(0.45));
+    out property <color> faded: root.pick(root.dew.with-alpha(0.70), root.forest.with-alpha(0.72));
+    out property <color> scrim: root.pick(root.night.with-alpha(0.72), root.forest.with-alpha(0.42));
+    // The light that falls on the window, and what it makes of the edge of a pane.
+    out property <color> glow: root.pick(root.sage.mix(root.night, 0.08), root.snow-lit.mix(root.mist, 0.6));
+    public pure function edge-lit(tint: color) -> color {
+        return root.pick(root.dew.mix(tint, 0.36), root.snow-lit);
+    }
+    public pure function edge(tint: color) -> color {
+        return root.pick(root.dew.mix(tint, 0.12), root.pine.mix(tint, 0.15));
+    }
+    out property <color> shadow: root.pick(root.night.with-alpha(0.55), root.pine.with-alpha(0.20));
     out property <string> title-font: "Fredoka";
 
-    // Wrapped greens, for charts only (dark, light). Those of the ring are, in order:
-    // completed, to do, routines, overdue, cancelled; the sixth is for "Others".
-    // They stay apart for readers with colour vision deficiency, and names sit beside them.
+    // Wrapped, for charts only (dark, light). Those of the ring are, in order: completed,
+    // to do, routines, overdue, cancelled. Names sit beside them, so nothing depends on telling
+    // them apart.
+    //                                        emerald  mint     grass    straw    lichen
+    out property <[color]> states-dark: [#45d99a, #d5f3e6, #2f9d63, #e6dd72, #98a48f];
+    out property <[color]> states-light: [#0f7a48, #6cc3a6, #4aa564, #5b5a22, #8b937c];
     public pure function state(i: int) -> color {
-        return i == 0 ? root.pick(#1ee893, #007229)     // emerald
-            : i == 1 ? root.pick(#d2fbef, #43bba7)      // mint, aqua
-            : i == 2 ? root.pick(#2aa834, #37a70f)      // grass
-            : i == 3 ? root.pick(#eef752, #3c4021)      // lime, olive
-            : i == 4 ? root.pick(#a9ad8c, #7e8462)      // lichen
-            : root.pick(#c5c616, #a4a66a);              // pistachio
+        return root.pick(root.states-dark[i], root.states-light[i]);
     }
 
-    // One green per month. Neighbouring slices contrast, December and January included.
-    property <[color]> months-dim: [#aed5c1, #14a88d, #1ee893, #2aa834, #a9ad8c, #d2fbef, #8bbe35, #59fce1, #969a3a, #cdd35e, #1fc093, #eef752];
-    property <[color]> months-bright: [#006a26, #5ec65f, #666d4c, #3c4021, #37a70f, #1f6a59, #43bba7, #526b07, #b1b590, #12a691, #565937, #9ba021];
-    // In light mode, which months need dark text on top (in dark mode, all of them).
-    property <[bool]> months-dark-ink: [false, true, false, false, true, false, true, false, true, true, false, true];
-    public pure function month(i: int) -> color {
-        return root.pick(root.months-dim[i], root.months-bright[i]);
-    }
-    public pure function month-ink(i: int) -> color {
-        return root.pick(root.forest, root.months-dark-ink[i] ? root.forest : root.dew);
-    }
+    // One colour per month, for both themes. Neighbouring slices contrast, December and
+    // January included, and dark text can be read on all of them.
+    out property <[color]> months: [#aed5c1, #1f9f86, #45d99a, #2f9d4a, #a9ad8c, #d5f3e6, #8bbe4a, #6fdcc8, #8f9345, #cdd37a, #2bb389, #e6dd72];
 
     // Tag colours are pale: the light theme darkens them, the dark theme lightens them a little.
     public pure function tag(c: color) -> color {
         return root.shade(c, 0.15, 0.62);
     }
-    // For a tag colour used as text (which needs more contrast).
-    public pure function tag-text(c: color) -> color {
-        return root.shade(c, 0.45, 0.40);
-    }
     pure function shade(c: color, white: float, black: float) -> color {
-        return rgba(c.red + (255 - c.red) * white, c.green + (255 - c.green) * white, c.blue + (255 - c.blue) * white, c.alpha)
-            .mix(rgba(c.red * black, c.green * black, c.blue * black, c.alpha), 1 - root.light);
+        return rgb(c.red + (255 - c.red) * white, c.green + (255 - c.green) * white, c.blue + (255 - c.blue) * white)
+            .mix(rgb(c.red * black, c.green * black, c.blue * black), 1 - root.light);
     }
 }
 
 export component Title inherits Text {
-    font-family: Theme.title-font;
     font-weight: 700;
     color: Theme.text;
     vertical-alignment: center;
@@ -92,10 +105,61 @@ export component Label inherits Text {
     vertical-alignment: center;
 }
 
+// A pane of glass: an outline that is bright on the left and fades to the right, and a sheen
+// that comes down from the upper edge. The gradients are only as large as what they change,
+// and everything is opaque: the processor draws every pixel, and this is what scrolls.
+export component Pane inherits Rectangle {
+    in property <length> radius: 18px;
+    in property <color> tint: Theme.surface;
+    in property <length> sheen: 30px;
+    in property <bool> raised: true;
+    property <length> inside: radius - 1px;
+    property <color> edge: Theme.edge(tint);
+
+    border-radius: radius;
+    background: edge;
+    drop-shadow-blur: raised ? 16px : 0px;
+    drop-shadow-offset-y: raised ? 6px : 0px;
+    drop-shadow-spread: raised ? -5px : 0px;
+    drop-shadow-color: raised ? Theme.shadow : transparent;
+
+    Rectangle {
+        x: 0;
+        width: max(root.radius, min(parent.width * 0.45, 520px));
+        border-top-left-radius: root.radius;
+        border-bottom-left-radius: root.radius;
+        background: @linear-gradient(90deg, Theme.edge-lit(root.tint) 0%, root.edge 100%);
+    }
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: root.inside;
+        background: root.tint;
+    }
+
+    Rectangle {
+        property <bool> whole: root.sheen > parent.height - 2px - root.inside;
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: whole ? parent.height - 2px : root.sheen;
+        border-top-left-radius: root.inside;
+        border-top-right-radius: root.inside;
+        border-bottom-left-radius: whole ? root.inside : 0px;
+        border-bottom-right-radius: whole ? root.inside : 0px;
+        background: @linear-gradient(180deg, root.tint.mix(#ffffff, 0.94 - 0.74 * Theme.light) 0%, root.tint 100% * min(1, root.sheen / max(1px, self.height)));
+    }
+
+    @children
+}
+
 // Drawings on a 24×24 grid, strokes only.
 export global Icons {
     out property <string> filter: "M 4 5 L 20 5 L 14 12 L 14 19 L 10 17 L 10 12 Z";
-    out property <string> plus: "M 12 5 L 12 19 M 5 12 L 19 12";
+    out property <string> plus: "M 12 4 L 12 20 M 4 12 L 20 12";
     out property <string> left: "M 15 5 L 8 12 L 15 19";
     out property <string> right: "M 9 5 L 16 12 L 9 19";
     out property <string> down: "M 5 9 L 12 16 L 19 9";
@@ -110,7 +174,7 @@ export global Icons {
     out property <string> clock: "M 12 3 A 9 9 0 1 1 11.99 3 Z M 12 7 L 12 12 L 16 14";
     out property <string> sun: "M 12 8 A 4 4 0 1 1 11.99 8 Z M 12 2 L 12 4 M 12 20 L 12 22 M 2 12 L 4 12 M 20 12 L 22 12 M 5 5 L 6.5 6.5 M 17.5 17.5 L 19 19 M 19 5 L 17.5 6.5 M 6.5 17.5 L 5 19";
     out property <string> moon: "M 20 14.5 A 8.5 8.5 0 1 1 9.5 4 A 7 7 0 0 0 20 14.5 Z";
-    out property <string> gear: "M 4 7 L 20 7 M 4 17 L 20 17 M 9 4 L 9 10 M 15 14 L 15 20";
+    out property <string> gear: "M 3 8 L 11 8 M 17 8 L 21 8 M 14 5 A 3 3 0 1 1 13.99 5 Z M 3 16 L 7 16 M 13 16 L 21 16 M 10 13 A 3 3 0 1 1 9.99 13 Z";
 }
 
 export component Icon inherits Path {
@@ -120,7 +184,8 @@ export component Icon inherits Path {
     viewbox-width: 24;
     viewbox-height: 24;
     stroke: tint;
-    stroke-width: 2px;
+    stroke-width: self.width * 0.085;
     stroke-line-cap: round;
+    stroke-line-join: round;
     fill: transparent;
 }

@@ -23,6 +23,14 @@ fn colour(text: &str) -> (u32, f32) {
     }
 }
 
+/// `top` painted over `low` with that opacity.
+fn over(top: u32, low: u32, opacity: f32) -> u32 {
+    [16, 8, 0].into_iter().fold(0, |out, shift| {
+        let (top, low) = ((top >> shift) & 255, (low >> shift) & 255);
+        out | ((top as f32 * opacity + low as f32 * (1.0 - opacity)).round() as u32) << shift
+    })
+}
+
 /// (dark, light) of `out property <color> name: root.pick(…, …);`, already composited
 /// over `under` when it is transparent.
 fn token_over(name: &str, under: Option<[u32; 2]>) -> [u32; 2] {
@@ -33,10 +41,7 @@ fn token_over(name: &str, under: Option<[u32; 2]>) -> [u32; 2] {
     [(dim, 0), (bright, 1)].map(|(text, theme)| {
         let (c, a) = colour(text);
         let Some(under) = under else { return c };
-        [16, 8, 0].into_iter().fold(0, |out, shift| {
-            let (top, low) = ((c >> shift) & 255, (under[theme] >> shift) & 255);
-            out | ((top as f32 * a + low as f32 * (1.0 - a)).round() as u32) << shift
-        })
+        over(c, under[theme], a)
     })
 }
 
@@ -44,7 +49,7 @@ fn token(name: &str) -> [u32; 2] {
     token_over(name, Some(token_over("bg", None)))
 }
 
-/// (white to add in dark mode, darkening factor in light mode) of `tag` or `tag-text`.
+/// (white to add in dark mode, darkening factor in light mode) of `tag`.
 fn factors(name: &str) -> (f32, f32) {
     let start = format!("function {name}(c: color) -> color {{\n        return root.shade(c, ");
     let rest = &THEME[THEME.find(&start).expect(name) + start.len()..];
@@ -91,17 +96,16 @@ fn every_theme_is_readable() {
             bad.push(format!("{what}: {r:.2} < {min}"));
         }
     };
-    let backgrounds = ["bg", "surface", "surface2", "band"];
+    let backgrounds = ["bg", "surface", "surface2", "glass"];
     for (theme, name) in ["dark", "light"].into_iter().enumerate() {
-        for fg in ["text", "muted", "warn"] {
+        for fg in ["text", "muted"] {
             for bg in backgrounds {
                 let what = format!("{name} {fg}/{bg}");
                 check(what, token(fg)[theme], token(bg)[theme], 4.5);
             }
         }
-        // Overdue and completed tasks are only ever written on the lists.
         for fg in ["late", "faded"] {
-            for bg in ["bg", "band"] {
+            for bg in ["bg", "surface", "glass", "alarm"] {
                 let what = format!("{name} {fg}/{bg}");
                 check(what, token(fg)[theme], token(bg)[theme], 4.5);
             }
@@ -119,16 +123,26 @@ fn every_theme_is_readable() {
             accent,
             4.5,
         );
+        // The names of the tasks in the week, on the colour of their tag (under the pointer,
+        // which is the strongest; see `Block` in calendar.slint).
+        for c in PALETTE {
+            let tint = shade(c, factors("tag"), theme);
+            let block = over(tint, token("surface")[theme], 0.42);
+            check(
+                format!("{name} text/{c:06x}"),
+                token("text")[theme],
+                block,
+                4.5,
+            );
+        }
         // Shapes (WCAG 1.4.11): the button, the line and the tag colours.
-        for bg in ["bg", "band"] {
+        for bg in ["bg", "surface"] {
             let back = token(bg)[theme];
             check(format!("{name} accent/{bg}"), accent, back, 2.9);
             check(format!("{name} line/{bg}"), token("line")[theme], back, 2.9);
             for c in PALETTE {
                 let line = shade(c, factors("tag"), theme);
                 check(format!("{name} tag {c:06x}/{bg}"), line, back, 3.0);
-                let text = shade(c, factors("tag-text"), theme);
-                check(format!("{name} tag text {c:06x}/{bg}"), text, back, 4.5);
             }
         }
     }

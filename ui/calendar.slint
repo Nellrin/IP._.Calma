@@ -1,6 +1,6 @@
-import { Theme, Title, Label, Icon, Icons } from "theme.slint";
-import { Button } from "widgets.slint";
-import { Data, Act, DayCell } from "data.slint";
+import { Theme, Title, Label, Icon, Icons, Pane } from "theme.slint";
+import { Button, Dot } from "widgets.slint";
+import { Data, Act, DayCell, Tint } from "data.slint";
 
 export global Days {
     out property <[string]> short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -10,11 +10,11 @@ export global Days {
 export component Pages inherits HorizontalLayout {
     in property <string> title;
     in property <length> title-width;
-    in property <length> title-size: 18px;
+    in property <length> title-size: 20px;
     in property <string> previous: "Previous";
     in property <string> next: "Next";
 
-    spacing: 6px;
+    spacing: Data.mobile ? 6px : 10px;
     alignment: center;
 
     Button {
@@ -29,6 +29,7 @@ export component Pages inherits HorizontalLayout {
         width: root.title-width;
         text: root.title;
         font-size: root.title-size;
+        letter-spacing: -0.3px;
         horizontal-alignment: center;
         overflow: elide;
     }
@@ -46,17 +47,20 @@ export component Pages inherits HorizontalLayout {
 
 // The month or the week in view, and "Today", which returns to the current one.
 component CalendarBar inherits Rectangle {
-    in property <length> title-width;
     in property <bool> single;             // one day: only its name
+    in property <length> title-width;
+    property <bool> tight: self.width < 520px;
 
     height: 48px;
     if !root.single: Pages {
         y: 4px;
         height: 40px;
-        title: Data.cal-title;
-        title-width: min(root.title-width, root.width - 184px);
+        title: root.tight && Data.cal-short != "" ? Data.cal-short : Data.cal-title;
+        title-size: root.tight ? 17px : 20px;
+        title-width: root.tight ? 138px : root.title-width;
         Button {
             text: "Today";
+            pad: 16px;
             clicked => {
                 Act.today();
             }
@@ -65,25 +69,28 @@ component CalendarBar inherits Rectangle {
 
     if root.single: Title {
         text: Data.cal-title;
-        font-size: 18px;
+        font-size: root.tight ? 18px : 20px;
+        letter-spacing: -0.3px;
         horizontal-alignment: center;
         overflow: elide;
     }
 }
 
+// A day of the month. With room, the names of its tasks; without it, a dot for each one.
 export component DayButton inherits Rectangle {
     in property <DayCell> cell;
     callback clicked();
 
-    property <int> per-row: max(1, floor((self.width - 8px) / 11px));
-    property <int> rows: max(0, floor((self.height - 29px + 2px) / 11px));
-    property <int> fit: min(cell.dots.length, per-row * rows);
-    property <int> hidden: cell.more + cell.dots.length - fit;
-
-    border-radius: 8px;
-    background: cell.inside ? (touch.has-hover ? Theme.surface2 : Theme.surface) : Theme.bg;
-    border-width: cell.picked ? 2px : keys.has-focus ? 2px : 0px;
-    border-color: keys.has-focus ? Theme.text : Theme.accent;
+    property <bool> small: self.width < 96px || self.height < 60px;
+    // The whole height of a small cell without tasks goes to its number.
+    property <bool> bare: self.height < 42px;
+    property <int> lines: max(0, floor((self.height - 33px) / 25px));
+    // The dots that fit in a line, with room for the "+N" when some are left out.
+    property <int> room: small ? floor((self.width - 4px) / 9px) : clamp(floor((self.width - 70px) / 11px), 1, 4);
+    property <int> dots: small && cell.total > room ? room - 2 : room;
+    property <int> named: min(cell.marks.length, small ? dots : lines);
+    property <int> free: min(cell.free.length, small ? dots - named : dots);
+    property <int> hidden: cell.total - named - free;
 
     accessible-role: button;
     accessible-label: cell.date;
@@ -91,39 +98,96 @@ export component DayButton inherits Rectangle {
         clicked();
     }
 
-    Rectangle {
-        x: 4px;
-        y: 3px;
-        width: 24px;
+    if root.cell.inside || touch.has-hover: Pane {
+        radius: root.small ? 11px : 14px;
+        tint: root.cell.picked || touch.has-hover ? Theme.surface2 : Theme.surface;
+        raised: false;
+    }
+
+    if root.cell.picked || keys.has-focus: Rectangle {
+        border-radius: root.small ? 11px : 14px;
+        border-width: 2px;
+        border-color: keys.has-focus ? Theme.text : Theme.accent;
+    }
+
+    if root.cell.today: Rectangle {
+        x: number.x + number.width / 2 - self.width / 2;
+        y: number.y + number.height / 2 - self.height / 2;
+        width: root.small ? 24px : 26px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.accent;
+    }
+
+    number := Text {
+        x: root.small ? (parent.width - self.width) / 2 : 12px;
+        y: root.bare ? (parent.height - self.height) / 2 : root.small ? 4px : 9px;
         height: 22px;
-        border-radius: 11px;
-        background: root.cell.today ? Theme.accent : transparent;
+        text: root.cell.day;
+        color: root.cell.today ? Theme.on-accent : root.cell.inside ? Theme.text : Theme.muted;
+        font-size: 13.5px;
+        font-weight: root.cell.today ? 700 : root.cell.inside && !root.small ? 500 : 400;
+        vertical-alignment: center;
+    }
+
+    for i in root.small ? 0 : root.named: Rectangle {
+        property <color> tint: Tint.of(root.cell.marks[i].tone);
+        x: 8px;
+        y: 33px + i * 25px;
+        width: parent.width - 16px;
+        height: 21px;
+        border-radius: 7px;
+        background: tint.with-alpha(0.22);
+        Dot {
+            x: 5px;
+            size: 6px;
+            tint: parent.tint;
+        }
+
         Text {
-            text: root.cell.day;
-            color: root.cell.today ? Theme.on-accent : root.cell.inside ? Theme.text : Theme.muted;
-            font-size: 12px;
-            font-weight: root.cell.today ? 700 : 400;
-            horizontal-alignment: center;
+            x: 16px;
+            width: parent.width - 20px;
+            text: root.cell.marks[i].name;
+            color: Theme.text;
+            font-size: 11.5px;
+            font-weight: 500;
             vertical-alignment: center;
+            overflow: elide;
         }
     }
 
-    // One dot per task, in the tag's colour.
-    for dot[i] in cell.dots: Rectangle {
-        x: 6px + mod(i, root.per-row) * 11px;
-        y: 29px + floor(i / root.per-row) * 11px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: dot;
-        visible: i < root.fit;
+    // Tasks at any time of the day.
+    for i in root.small ? 0 : root.free: Dot {
+        x: root.width - 16px - i * 11px - (more.visible ? more.width + 6px : 0px);
+        y: 16px;
+        size: 7px;
+        tint: Tint.of(root.cell.free[i]);
     }
 
-    if root.hidden > 0: Label {
-        x: root.width - self.width - (root.width < 56px ? 1px : 4px);
-        y: 5px;
+    more := Label {
+        visible: root.hidden > 0 && !root.small;
+        x: root.width - self.width - 10px;
+        y: 11px;
         text: "+" + root.hidden;
-        font-size: 9px;
+        font-size: 12px;
+    }
+
+    if root.small: HorizontalLayout {
+        y: 29px;
+        height: 10px;
+        spacing: 3px;
+        alignment: center;
+        for i in root.named + root.free: VerticalLayout {
+            alignment: center;
+            Dot {
+                size: 6px;
+                tint: Tint.of(i < root.named ? root.cell.marks[i].tone : root.cell.free[i - root.named]);
+            }
+        }
+        if root.hidden > 0: Label {
+            text: "+" + root.hidden;
+            font-size: 9px;
+        }
     }
 
     touch := TouchArea {
@@ -146,40 +210,50 @@ export component DayButton inherits Rectangle {
 }
 
 export component AgendaList inherits VerticalLayout {
+    in property <bool> wide;               // the time goes beside the name
     alignment: start;
-    spacing: 2px;
+    spacing: wide ? 6px : 8px;
     if Data.agenda.length == 0: Label {
         text: "No tasks on this day.";
+        height: 40px;
     }
     for item in Data.agenda: Rectangle {
-        height: 40px;
-        border-radius: 8px;
-        background: ta.has-hover ? Theme.surface2 : transparent;
-        Rectangle {
-            x: 9px - self.width / 2;
-            y: 14px - self.height / 2;
-            width: item.done ? 6px : 10px;
-            height: self.width;
-            border-radius: self.width / 2;
-            background: Theme.tag(item.color);
+        height: root.wide ? 40px : 59px;
+        border-radius: root.wide ? 11px : 12px;
+        background: ta.has-hover ? Theme.surface2 : Theme.field;
+
+        accessible-role: button;
+        accessible-label: item.name + ", " + item.when;
+        accessible-action-default => {
+            ta.clicked();
+        }
+
+        Dot {
+            x: 12px;
+            y: name.y + name.height / 2 - self.height / 2;
+            size: 8px;
+            tint: Theme.tag(item.color);
         }
 
         name := Text {
-            x: 20px;
-            y: 4px;
-            width: parent.width - 24px;
+            x: 30px;
+            y: root.wide ? (parent.height - self.height) / 2 : 10px;
+            width: parent.width - 42px - (root.wide ? when.width + 10px : 0px);
+            height: 20px;
             text: item.name;
             color: item.done ? Theme.faded : Theme.text;
-            font-size: item.done ? 12px : 14px;
+            font-size: root.wide ? 14.5px : 15px;
+            font-weight: 600;
+            vertical-alignment: center;
             overflow: elide;
         }
 
-        Label {
-            x: 20px;
-            y: 21px;
-            width: parent.width - 24px;
+        when := Label {
+            x: root.wide ? parent.width - self.width - 12px : 30px;
+            y: root.wide ? (parent.height - self.height) / 2 : 31px;
+            width: root.wide ? self.preferred-width : parent.width - 42px;
+            height: 18px;
             text: item.when;
-            font-size: 12px;
             overflow: elide;
         }
 
@@ -193,35 +267,42 @@ export component AgendaList inherits VerticalLayout {
     }
 }
 
-// The tasks of the chosen day, beside the calendar.
-component DayPanel inherits Rectangle {
-    background: Theme.surface;
-    border-radius: 12px;
-    clip: true;
+// The tasks of the chosen day, beside the calendar or below it.
+component DayPanel inherits Pane {
+    in property <bool> narrow;
+    radius: 22px;
+    tint: Theme.glass;
+    sheen: 60px;
 
     VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
-        Title {
-            text: Data.agenda-title;
-            font-size: 15px;
-            height: 22px;
-            overflow: elide;
+        padding: root.narrow ? 12px : 16px;
+        spacing: root.narrow ? 8px : 12px;
+        HorizontalLayout {
+            padding-left: 4px;
+            Title {
+                text: Data.agenda-title;
+                font-size: 16px;
+                height: 22px;
+                overflow: elide;
+            }
         }
 
         Flickable {
             vertical-stretch: 1;
             content-height: items.preferred-height;
-            items := AgendaList { }
+            items := AgendaList {
+                wide: root.narrow;
+            }
         }
 
         HorizontalLayout {
-            spacing: 6px;
+            spacing: 8px;
             Button {
-                // The side panel is narrow: the day is named in the heading above.
+                // The day is named in the heading above.
                 text: "New task";
                 label: "New task on this day";
-                icon: Icons.plus;
+                size: 15px;
+                min-height: 44px;
                 primary: true;
                 horizontal-stretch: 1;
                 clicked => {
@@ -231,6 +312,9 @@ component DayPanel inherits Rectangle {
 
             Button {
                 text: "Week";
+                size: 15px;
+                min-height: 44px;
+                pad: 20px;
                 clicked => {
                     Act.open-week("picked");
                 }
@@ -241,9 +325,12 @@ component DayPanel inherits Rectangle {
 
 export component MonthView inherits Rectangle {
     in property <bool> narrow;
-    property <length> side: narrow ? 0px : clamp(self.width * 0.25, 260px, 380px);
-    property <length> grid-width: self.width - side - (narrow ? 16px : 32px);
-    property <length> grid-height: narrow ? min(330px, (self.height - bar.height) * 0.62) : self.height - bar.height - 32px;
+    property <length> margin: narrow ? 12px : 20px;
+    property <length> gap: narrow ? 4px : 6px;
+    property <length> side: narrow ? 0px : clamp(self.width * 0.205, 250px, 380px);
+    property <length> top: bar.height + 6px;
+    property <length> grid-width: self.width - 2 * margin - (narrow ? 0px : side + 18px);
+    property <length> grid-height: narrow ? min(316px, (self.height - top - 22px) * 0.62) : self.height - top - 30px - margin;
 
     bar := CalendarBar {
         y: 0;
@@ -252,24 +339,27 @@ export component MonthView inherits Rectangle {
     }
 
     for name[i] in Days.short: Label {
-        x: 8px + i * root.grid-width / 7;
-        y: bar.height;
-        width: root.grid-width / 7;
-        height: 20px;
+        x: root.margin + i * (root.grid-width + root.gap) / 7;
+        y: root.top;
+        width: (root.grid-width + root.gap) / 7 - root.gap;
+        height: 22px;
         text: name;
+        font-weight: 500;
         horizontal-alignment: center;
     }
 
     grid := Rectangle {
-        x: 8px;
-        y: bar.height + 22px;
+        x: root.margin;
+        y: root.top + (root.narrow ? 22px : 30px);
         width: root.grid-width;
         height: root.grid-height;
         for cell[i] in Data.cells: DayButton {
-            x: mod(i, 7) * grid.width / 7 + 1px;
-            y: floor(i / 7) * grid.height / 6 + 1px;
-            width: grid.width / 7 - 2px;
-            height: grid.height / 6 - 2px;
+            property <length> across: (grid.width + root.gap) / 7;
+            property <length> down: (grid.height + root.gap) / 6;
+            x: mod(i, 7) * across;
+            y: floor(i / 7) * down;
+            width: across - root.gap;
+            height: down - root.gap;
             cell: cell;
             clicked => {
                 Act.pick(cell.date);
@@ -278,10 +368,83 @@ export component MonthView inherits Rectangle {
     }
 
     DayPanel {
-        x: root.narrow ? 8px : root.width - root.side - 10px;
-        y: root.narrow ? grid.y + grid.height + 8px : bar.height;
-        width: root.narrow ? root.width - 16px : root.side;
-        height: root.height - self.y - 8px;
+        narrow: root.narrow;
+        x: root.width - root.margin - self.width;
+        y: root.narrow ? grid.y + grid.height + 12px : grid.y;
+        width: root.narrow ? root.width - 2 * root.margin : root.side;
+        height: root.height - self.y - (root.narrow ? 4px : root.margin);
+    }
+}
+
+// A task in the grid: glass in the colour of its tag.
+component Block inherits Rectangle {
+    in property <string> name;
+    in property <string> when;
+    in property <color> tone;
+    in property <length> hang;             // how far the text moves down, to stay in view
+    callback clicked();
+
+    property <color> tint: Theme.tag(tone);
+    property <color> body: tint.mix(Theme.surface, touch.has-hover ? 0.42 : 0.32);
+    property <color> edge: tint.mix(body, 0.42);
+    property <bool> small: self.height < 40px;
+    property <length> pad: self.width < 96px ? 5px : 11px;
+    property <length> line: self.width < 96px ? 15px : 17px;
+
+    border-radius: small ? 9px : 12px;
+    background: @linear-gradient(180deg, tint.mix(#ffffff, 0.5) 0%, edge 100% * min(1, 5px / max(1px, self.height)), edge 100%);
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 5px;
+    drop-shadow-spread: -5px;
+    drop-shadow-color: Theme.shadow;
+
+    accessible-role: button;
+    accessible-label: name + ", " + when;
+    accessible-action-default => {
+        clicked();
+    }
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: parent.border-radius - 1px;
+        background: @linear-gradient(180deg, root.body.mix(#ffffff, 0.87) 0%, root.body 100% * min(1, 60px / max(1px, self.height)));
+    }
+
+    // Narrower than this, the words would be cut into pieces.
+    if root.width >= 44px: title := Text {
+        x: root.pad;
+        y: root.small ? 0px : 8px + root.hang;
+        width: parent.width - 2 * root.pad;
+        // As many lines as fit above the time, three at the most.
+        height: root.small ? parent.height : min(self.preferred-height, root.line * clamp(floor((root.height - 28px) / root.line), 1, 3));
+        text: root.name;
+        color: Theme.text;
+        font-size: root.width < 96px ? 12px : 13px;
+        font-weight: 600;
+        wrap: root.small ? no-wrap : word-wrap;
+        overflow: elide;
+        vertical-alignment: root.small ? center : top;
+
+        if !root.small: Text {
+            x: 0;
+            y: parent.height + 1px;
+            width: parent.width;
+            text: root.when;
+            color: Theme.text;
+            opacity: 0.85;
+            font-size: root.width < 96px ? 11px : 12px;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
     }
 }
 
@@ -289,18 +452,20 @@ export component MonthView inherits Rectangle {
 export component WeekView inherits Rectangle {
     in property <bool> narrow;
     in property <bool> single;
+    in property <length> margin: narrow ? 0px : 20px;     // on the right
     property <int> days: single ? 1 : 7;
-    property <length> axis: 48px;
+    property <length> axis: narrow ? 50px : 78px;
+    // The columns start a little inside the grid, so that the mark of the time is not cut.
+    property <length> lead: 6px;
+    property <length> gap: single ? 1px : 3px;            // on each side of a column
     // On narrow screens the columns do not shrink: the view scrolls sideways.
-    property <length> column: max(narrow ? 128px : 60px, (self.width - axis - 8px) / days);
-    property <length> chips-height: Data.chip-lines * 20px;
-    property <length> gap: column >= 136px ? 16px : 10px;
-    property <length> names: single ? 4px : 26px;        // the names of the days
-    property <length> head: names + chips-height;
+    property <length> column: max(single ? 0px : narrow ? 128px : 60px, (self.width - axis - lead - margin - (narrow && single ? 11px : 0px)) / days);
+    property <length> names-y: bar.height + 8px;
+    property <length> free-y: names-y + (single ? 0px : 36px);
     property <length> grid-height: Data.grid-height * 1px;
 
     public function show-column(i: int) {
-        pan.content-x = -max(0px, min(i * column - 20px, pan.content-width - pan.width));
+        pan.content-x = -max(0px, min(i * column, pan.content-width - pan.width));
     }
 
     // Starts one hour before the first task.
@@ -330,359 +495,64 @@ export component WeekView inherits Rectangle {
     bar := CalendarBar {
         y: 0;
         width: root.width;
-        title-width: 240px;
+        title-width: 258px;
         single: root.single;
-    }
-
-    plot := Rectangle {
-        x: 0;
-        y: bar.height + root.head;
-        width: root.width;
-        height: max(0px, root.height - self.y - 8px);
-        changed height => {
-            Act.week-resized(self.height);
-        }
-        init => {
-            Act.week-resized(self.height);
-        }
-    }
-
-    Rectangle {
-        x: 0;
-        y: plot.y;
-        width: root.axis;
-        height: plot.height;
-        clip: true;
-        for hour in Data.hours: Label {
-            x: 0;
-            y: hour.y * 1px - 8px + pan.content-y;
-            width: root.axis - 4px;
-            height: 16px;
-            text: hour.text;
-            font-size: 12px;
-            horizontal-alignment: right;
-        }
     }
 
     if Data.chip-lines > 0: Label {
         x: 0;
-        y: bar.height + root.names - 2px;
-        width: root.axis - 4px;
-        height: 16px;
+        y: root.free-y + 4px;
+        width: root.axis - (root.narrow ? 2px : 6px);
+        height: 18px;
         text: "free";
-        font-size: 12px;
+        font-size: 12.5px;
         horizontal-alignment: right;
     }
 
-    pan := Flickable {
+    // The days and the daily tasks without a time stay on top while the grid scrolls.
+    Rectangle {
         x: root.axis;
-        y: bar.height;
-        width: root.width - root.axis - 4px;
-        height: root.height - self.y - 8px;
-        content-width: root.column * root.days;
-        content-height: max(self.height, root.head + root.grid-height);
-        init => {
-            root.show-column(Data.today-column);
-            root.show-hour();
-            Data.week-start = root.at-start;
-            Data.week-end = root.at-end;
-        }
+        y: root.names-y;
+        width: pan.width;
+        height: pan.y - self.y;
+        clip: true;
 
-        for day[i] in Data.week: Rectangle {
-            x: i * root.column + 2px;
-            y: root.head;
-            width: root.column - 4px;
-            height: root.grid-height;
-            background: Theme.surface;
-            border-radius: 8px;
-            for hour in Data.hours: Rectangle {
-                x: 4px;
-                y: hour.y * 1px;
-                width: parent.width - 8px;
-                height: 1px;
-                background: Theme.surface2;
-            }
-        }
-
-        if Data.now-y >= 0 && root.single: Rectangle {
-            x: 2px;
-            y: root.head + Data.now-y * 1px;
-            width: root.column - 4px;
-            height: 2px;
-            background: Theme.accent;
-        }
-
-        // A single day has room for a block per task: side by side only when they overlap.
-        for task in root.single ? Data.bars : []: Rectangle {
-            property <length> pitch: (root.column - 10px) / task.lanes;
-            x: 6px + task.lane * pitch;
-            y: root.head + task.top * 1px;
-            width: pitch - 4px;
-            height: task.height * 1px;
-            border-radius: 6px;
-            // Opaque, so that the lines of the hours do not cross the text.
-            background: Theme.tag(task.color).mix(Theme.surface, block.has-hover ? 0.45 : 0.28);
-            clip: true;
-
-            accessible-role: button;
-            accessible-label: task.name + ", " + task.when;
-            accessible-action-default => {
-                Act.edit(task.id);
-            }
-
-            Rectangle {
-                x: 0;
-                width: 5px;
-                background: Theme.tag(task.color);
-            }
-
-            // The name of a task from an earlier day stays in view while the grid scrolls.
+        for day[i] in root.single ? [] : Data.week: Rectangle {
+            x: pan.content-x + root.lead + i * root.column + root.gap;
+            y: 0;
+            width: root.column - 2 * root.gap;
+            height: 28px;
+            border-radius: 14px;
+            background: day.today ? Theme.accent : transparent;
             Text {
-                x: 14px;
-                y: task.sticky ? max(2px, min(parent.height - 40px, -pan.content-y - task.top * 1px + 4px)) : parent.height < 24px ? 0px : 3px;
-                width: parent.width - 18px;
-                height: 19px;
-                text: task.name;
-                color: Theme.text;
+                text: day.label;
+                color: day.today ? Theme.on-accent : Theme.muted;
+                font-weight: day.today ? 700 : 500;
                 font-size: 14px;
-                font-weight: 700;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            if parent.height >= 40px: Text {
-                x: 14px;
-                y: task.sticky ? max(2px, min(parent.height - 40px, -pan.content-y - task.top * 1px + 4px)) + 19px : 22px;
-                width: parent.width - 18px;
-                height: 17px;
-                text: task.when;
-                color: Theme.text;
-                font-size: 12px;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            block := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    Act.edit(task.id);
-                }
-            }
-        }
-
-        // In a week, one vertical line per task, from the name to the deadline; the short
-        // stroke at the top marks its start time.
-        for task in root.single ? [] : Data.bars: Rectangle {
-            property <length> left: task.day * root.column + 8px + task.lane * root.gap;
-            property <bool> named: task.label-top >= 0 && (task.day + 1) * root.column - left - 2px >= min(measure.preferred-width + 16px, 72px);
-            property <length> stem: named && !task.sticky ? max(0px, (task.top - task.label-top) * 1px) : 0px;
-            x: self.left;
-            y: root.head + task.top * 1px;
-            width: 5px;
-            height: task.height * 1px;
-            background: Theme.tag(task.color);
-            border-radius: 2px;
-
-            measure := Text {
-                text: task.name;
-                font-size: 12px;
-                visible: false;
-            }
-
-            if self.stem > 0px: Rectangle {
-                x: 0;
-                y: -parent.stem;
-                width: 5px;
-                height: parent.stem + 2px;
-                background: Theme.tag(task.color);
-            }
-
-            if self.stem > 0px: Rectangle {
-                x: -2px;
-                y: 0;
-                width: 9px;
-                height: 2px;
-                background: Theme.tag(task.color);
-            }
-
-            Rectangle {
-                x: -2px;
-                y: parent.height - 2px;
-                width: 9px;
-                height: 2px;
-                background: Theme.tag(task.color);
-            }
-
-            TouchArea {
-                x: -5px;
-                width: 15px;
-                clicked => {
-                    Act.edit(task.id);
-                }
-            }
-        }
-
-        // The names, horizontal, at the top of each line (above all of them).
-        for task in root.single ? [] : Data.bars: Rectangle {
-            property <length> left: task.day * root.column + 8px + task.lane * root.gap;
-            x: self.left;
-            // While scrolling, the name of a long task stays in view, never past the end of its line.
-            y: root.head + (task.sticky ? min(-pan.content-y + (task.label-top - Data.scroll-y) * 1px, (task.top + task.height) * 1px - 16px) : task.label-top * 1px);
-            // Cut to less than about 72px, the name can no longer be read.
-            visible: task.label-top >= 0 && (task.day + 1) * root.column - left - 2px >= min(label.preferred-width + 16px, 72px);
-            width: min(label.preferred-width + 16px, (task.day + 1) * root.column - self.left - 2px);
-            height: 16px;
-            border-radius: 2px;
-            background: Theme.surface2;
-            clip: true;
-            // The name's marker is the line itself, which starts there.
-            Rectangle {
-                x: 0;
-                width: 5px;
-                height: parent.height;
-                background: Theme.tag(task.color);
-            }
-
-            label := Text {
-                x: 10px;
-                width: parent.width - 12px;
-                text: task.name;
-                color: Theme.text;
-                font-size: 12px;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-
-            TouchArea {
-                clicked => {
-                    Act.edit(task.id);
-                }
-            }
-        }
-
-        for extra in Data.more: Rectangle {
-            x: (extra.day + 1) * root.column - self.width - 4px;
-            y: root.head + extra.top * 1px;
-            width: count.preferred-width + 8px;
-            height: 16px;
-            border-radius: 8px;
-            background: Theme.border;
-            border-width: keys.has-focus ? 2px : 0px;
-            border-color: Theme.text;
-
-            accessible-role: button;
-            accessible-label: extra.count + (extra.count == 1 ? " more task" : " more tasks") + ", open the list for the day";
-            accessible-action-default => {
-                Act.open-day(Data.week[extra.day].date);
-            }
-
-            count := Text {
-                text: "+" + extra.count;
-                color: Theme.text;
-                font-size: 11px;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-
-            // Larger than the drawing, so that a finger can hit it.
-            TouchArea {
-                x: -8px;
-                y: -8px;
-                width: parent.width + 12px;
-                height: parent.height + 16px;
-                mouse-cursor: pointer;
-                clicked => {
-                    Act.open-day(Data.week[extra.day].date);
-                }
-            }
-
-            keys := FocusScope {
-                width: 0px;
-                key-pressed(event) => {
-                    if (event.text == Key.Return || event.text == " ") {
-                        Act.open-day(Data.week[extra.day].date);
-                        return accept;
-                    }
-                    reject
-                }
-            }
-        }
-
-        if Data.now-y >= 0 && Data.today-column >= 0 && !root.single: Rectangle {
-            x: Data.today-column * root.column + 2px;
-            y: root.head + Data.now-y * 1px;
-            width: root.column - 4px;
-            height: 2px;
-            background: Theme.accent;
-        }
-
-        // In a single day the line goes behind the blocks, because over a name it would look
-        // like a completed task. This mark shows the time where a block hides the line.
-        if Data.now-y >= 0 && root.single: Rectangle {
-            x: 0;
-            y: root.head + Data.now-y * 1px - 4px;
-            width: 13px;
-            height: 10px;
-            border-radius: 5px;
-            background: Theme.accent;
-            border-width: 1px;
-            border-color: Theme.surface;
-        }
-
-        // The days and the daily tasks without a time stay on top while the grid scrolls.
-        Rectangle {
-            x: 0;
-            y: -pan.content-y;
-            width: root.column * root.days;
-            height: root.head;
-            background: Theme.bg;
-        }
-
-        for day[i] in root.single ? [] : Data.week: Rectangle {
-            x: i * root.column;
-            y: -pan.content-y;
-            width: root.column;
-            height: 22px;
-
-            Rectangle {
-                x: 6px;
-                y: 0;
-                width: parent.width - 12px;
-                height: 22px;
-                border-radius: 11px;
-                background: day.today ? Theme.accent : transparent;
-                Text {
-                    text: day.label;
-                    color: day.today ? Theme.on-accent : Theme.muted;
-                    font-weight: day.today ? 700 : 400;
-                    font-size: 13px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-
         }
 
         for chip in Data.chips: Rectangle {
-            x: chip.day * root.column + 2px;
-            y: -pan.content-y + root.names - 2px + chip.line * 20px;
-            width: root.column - 4px;
-            height: 18px;
-            border-radius: 6px;
-            background: Theme.surface2;
-            if chip.id >= 0: Rectangle {
-                x: 3px;
-                width: 3px;
-                height: parent.height - 4px;
-                background: Theme.tag(chip.color);
+            x: pan.content-x + root.lead + chip.day * root.column + root.gap;
+            y: root.free-y - root.names-y + chip.line * 30px;
+            width: root.column - 2 * root.gap;
+            height: 26px;
+            border-radius: 8px;
+            background: ta.has-hover ? Theme.surface2 : chip.id < 0 ? Theme.field : Theme.tag(chip.color).with-alpha(0.22);
+            if chip.id >= 0: Dot {
+                x: 9px;
+                size: 6px;
+                tint: Theme.tag(chip.color);
             }
 
             Text {
-                x: 9px;
-                width: parent.width - 12px;
+                x: chip.id < 0 ? 9px : 22px;
+                width: parent.width - self.x - 6px;
                 text: chip.name;
                 color: Theme.text;
-                font-size: 12px;
+                font-size: 12.5px;
                 overflow: elide;
                 vertical-alignment: center;
             }
@@ -705,24 +575,166 @@ export component WeekView inherits Rectangle {
             }
         }
     }
+
+    Rectangle {
+        x: 0;
+        y: pan.y;
+        width: root.axis;
+        height: pan.height;
+        clip: true;
+        for hour in Data.hours: Label {
+            x: 0;
+            y: hour.y * 1px - 9px + pan.content-y;
+            width: root.axis - (root.narrow ? 2px : 6px);
+            height: 18px;
+            text: hour.text;
+            font-size: 12.5px;
+            horizontal-alignment: right;
+        }
+    }
+
+    // The days themselves stay still: only their hours and tasks scroll.
+    Rectangle {
+        x: root.axis;
+        y: pan.y;
+        width: pan.width;
+        height: pan.height;
+        clip: true;
+        for day[i] in Data.week: Pane {
+            x: pan.content-x + root.lead + i * root.column + root.gap;
+            y: 0;
+            width: root.column - 2 * root.gap;
+            height: parent.height + self.radius;
+            radius: 14px;
+            sheen: 50px;
+            tint: day.today && !root.single ? Theme.surface2.mix(Theme.surface, 0.55) : Theme.surface;
+            raised: false;
+        }
+    }
+
+    pan := Flickable {
+        x: root.axis;
+        y: root.free-y + (Data.chip-lines > 0 ? Data.chip-lines * 30px + 6px : 0px);
+        width: root.width - root.axis - root.margin;
+        height: root.height - self.y;
+        content-width: max(self.width, root.lead + root.column * root.days);
+        content-height: max(self.height, root.grid-height);
+        init => {
+            root.show-column(Data.today-column);
+            root.show-hour();
+            Data.week-start = root.at-start;
+            Data.week-end = root.at-end;
+            Act.week-resized(self.height);
+        }
+        changed height => {
+            Act.week-resized(self.height);
+        }
+
+        for hour in Data.hours: Rectangle {
+            x: root.lead;
+            y: hour.y * 1px;
+            width: root.column * root.days;
+            height: 1px;
+            background: Theme.border;
+        }
+
+        for task in Data.bars: Block {
+            property <length> pitch: (root.column - 2 * root.gap - 6px) / task.lanes;
+            x: root.lead + task.day * root.column + root.gap + 4px + task.lane * pitch;
+            y: task.top * 1px + 1px;
+            width: pitch - 2px;
+            height: task.height * 1px - 3px;
+            name: task.name;
+            when: task.when;
+            tone: task.color;
+            // The name of a task from an earlier day stays in view while the grid scrolls.
+            hang: task.sticky ? clamp(-pan.content-y - self.y, 0px, max(0px, self.height - 60px)) : 0px;
+            clicked => {
+                Act.edit(task.id);
+            }
+        }
+
+        if Data.now-y >= 0 && Data.today-column >= 0: Rectangle {
+            x: root.lead + Data.today-column * root.column + root.gap;
+            y: Data.now-y * 1px - 1px;
+            width: root.column - 2 * root.gap;
+            height: 2px;
+            background: Theme.late;
+            Dot {
+                x: -5px;
+                size: 10px;
+                tint: Theme.late;
+            }
+        }
+
+        for extra in Data.more: Rectangle {
+            x: root.lead + (extra.day + 1) * root.column - self.width - root.gap - 6px;
+            y: extra.top * 1px;
+            width: count.preferred-width + 12px;
+            height: 18px;
+            border-radius: 9px;
+            background: Theme.accent;
+            border-width: keys.has-focus ? 2px : 0px;
+            border-color: Theme.text;
+
+            accessible-role: button;
+            accessible-label: extra.count + (extra.count == 1 ? " more task" : " more tasks") + ", open the list for the day";
+            accessible-action-default => {
+                Act.open-day(Data.week[extra.day].date);
+            }
+
+            count := Text {
+                text: "+" + extra.count;
+                color: Theme.on-accent;
+                font-size: 11px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            // Larger than the drawing, so that a finger can hit it.
+            TouchArea {
+                x: -8px;
+                y: -8px;
+                width: parent.width + 16px;
+                height: parent.height + 16px;
+                mouse-cursor: pointer;
+                clicked => {
+                    Act.open-day(Data.week[extra.day].date);
+                }
+            }
+
+            keys := FocusScope {
+                width: 0px;
+                key-pressed(event) => {
+                    if (event.text == Key.Return || event.text == " ") {
+                        Act.open-day(Data.week[extra.day].date);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
 }
 
 // Today, hour by hour, with the list of its tasks on the right when there is room.
 export component TodayView inherits Rectangle {
     in property <bool> narrow;
-    property <length> side: narrow ? 0px : clamp(self.width * 0.25, 260px, 380px);
+    property <length> side: narrow ? 0px : clamp(self.width * 0.205, 250px, 380px);
 
     WeekView {
         x: 0;
-        width: root.width - root.side - (root.narrow ? 0px : 12px);
+        width: root.width - (root.narrow ? 0px : root.side + 38px);
+        margin: 0px;
         narrow: root.narrow;
         single: true;
     }
 
     if !root.narrow: DayPanel {
-        x: root.width - root.side - 10px;
-        y: 48px;
+        x: root.width - root.side - 20px;
+        y: 56px;
         width: root.side;
-        height: root.height - self.y - 8px;
+        height: root.height - self.y - 20px;
     }
 }
