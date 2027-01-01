@@ -5,7 +5,7 @@
 # The Linux binary needs glibc 2.36 or newer.
 
 # Pinned compiler version, so that two builds give the same result.
-FROM rust:1.100-bookworm AS base
+FROM rust:1.101-bookworm AS base
 LABEL org.opencontainers.image.title="Calma" \
       org.opencontainers.image.description="Builds Calma; the app runs outside Docker"
 WORKDIR /src
@@ -32,7 +32,7 @@ COPY --from=windows-build /src/target/x86_64-pc-windows-gnu/release/calma.exe /
 
 # Android (see "make docker-android"): the tools only. The SDK and NDK stay
 # outside the image, because their licences are accepted by whoever installs them.
-FROM rust:1.100-bookworm AS android-tools
+FROM rust:1.101-bookworm AS android-tools
 RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless make clang
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 KOTLIN_HOME=/opt/kotlinc
 RUN curl -fsSLo /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.5.0/kotlin-compiler-2.5.0.zip && \
